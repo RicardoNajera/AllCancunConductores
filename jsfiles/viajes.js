@@ -11,6 +11,7 @@
  */
 
 import { getSupabase } from './supabase.js';
+import { traza } from './forense.js';
 
 /* Estados del enum public.estado_viaje */
 export const ESTADO = {
@@ -55,13 +56,23 @@ const CAMPOS = [
  */
 export async function getMiFichaConductor(perfilId) {
   const supabase = await getSupabase();
-  if (!supabase || !perfilId) return { conductor: null, error: 'Sin sesión.' };
+  if (!supabase || !perfilId) {
+    traza('[ficha]', 'lectura omitida', { motivo: supabase ? 'sin perfil' : 'sin supabase' });
+    return { conductor: null, error: 'Sin sesión.' };
+  }
 
   const { data, error } = await supabase
     .from('conductores')
     .select('id, perfil_id, estado, en_linea, vehiculo, marca, modelo, color, placas, telefono, latitude, longitude, viajes_completados')
     .eq('perfil_id', perfilId)
     .maybeSingle();
+
+  traza('[ficha]', error ? 'lectura: ERROR' : data ? 'lectura: ok' : 'lectura: sin fila', {
+    estado: data?.estado || null,
+    enLinea: data?.en_linea ?? null,
+    vehiculo: data?.vehiculo || null,
+    mensaje: error?.message || null,
+  });
 
   return { conductor: data || null, error: error?.message || null };
 }
@@ -97,10 +108,20 @@ export async function setEnLinea(conductorId, enLinea) {
   const supabase = await getSupabase();
   if (!supabase || !conductorId) return { error: 'Sin ficha.' };
 
+  traza('[ficha]', 'en_linea: enviando', { conductorId, enLinea: Boolean(enLinea) });
+
   const { error } = await supabase
     .from('conductores')
     .update({ en_linea: Boolean(enLinea), actualizado_en: new Date().toISOString() })
     .eq('id', conductorId);
+
+  /* Si este update falla, el viaje nunca llega: es una de las causas más
+     probables de "no me sale el pedido". */
+  traza('[ficha]', error ? 'en_linea: ERROR' : 'en_linea: ok', {
+    conductorId,
+    enLinea: Boolean(enLinea),
+    mensaje: error?.message || null,
+  });
 
   return { error: error?.message || null };
 }
@@ -146,13 +167,28 @@ export async function aceptarViaje(viajeId) {
   const supabase = await getSupabase();
   if (!supabase) return { viaje: null, perdido: false, error: 'Sin conexión.' };
 
+  traza('[viaje]', 'aceptar: llamando tomar_viaje', { viajeId });
+
   const { data: gano, error } = await supabase.rpc('tomar_viaje', {
     p_viaje_id: viajeId
   });
 
-  if (error) return { viaje: null, perdido: false, error: error.message };
+  if (error) {
+    /* Un error aquí suele ser RLS o que el RPC no existe: el usuario ve
+       "no se pudo aceptar" sin más pistas. Esto dice el motivo real. */
+    traza('[viaje]', 'aceptar: ERROR', {
+      viajeId,
+      mensaje: error.message,
+      codigo: error.code,
+      pista: error.hint,
+    });
+    return { viaje: null, perdido: false, error: error.message };
+  }
 
-  if (!gano) return { viaje: null, perdido: true, error: null };
+  if (!gano) {
+    traza('[viaje]', 'aceptar: perdido (ya lo tomó otro)', { viajeId });
+    return { viaje: null, perdido: true, error: null };
+  }
 
   /* El update ya quedó: se relee para tener la fila completa. */
   const { data: fila, error: errLectura } = await supabase
@@ -160,6 +196,13 @@ export async function aceptarViaje(viajeId) {
     .select(CAMPOS)
     .eq('id', viajeId)
     .maybeSingle();
+
+  traza('[viaje]', 'aceptar: GANADO', {
+    viajeId,
+    estado: fila?.estado || null,
+    conductor: fila?.conductor_id ? fila.conductor_id.slice(0, 8) + '…' : null,
+    lectura: errLectura?.message || 'ok',
+  });
 
   return { viaje: fila || null, perdido: false, error: errLectura?.message || null };
 }
@@ -239,18 +282,36 @@ export async function escucharViajesNuevos(onNuevo) {
   const supabase = await getSupabase();
   if (!supabase) return () => {};
 
+  const suscrito = Date.now();
+  traza('[rt]', 'suscribiendo viajes solicitados');
+
   const canal = supabase
     .channel('viajes-solicitados')
     .on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'viajes', filter: 'estado=eq.solicitado' },
       (payload) => {
-        if (payload?.new) onNuevo(payload.new);
+        const fila = payload?.new;
+        /* El aviso al conductor depende de este evento: si falta, el
+           respaldo por polling es lo único que lo trae. */
+        traza('[rt]', 'INSERT de viaje recibido', {
+          viajeId: fila?.id || null,
+          desde: fila?.origen_texto || null,
+          hacia: fila?.destino_texto || null,
+          centavos: fila?.precio_centavos ?? null,
+        });
+        if (fila) onNuevo(fila);
       }
     )
-    .subscribe();
+    .subscribe((estado, err) => {
+      traza('[rt]', 'canal:' + estado, {
+        error: err?.message || null,
+        ms: Date.now() - suscrito,
+      });
+    });
 
   return () => {
+    traza('[rt]', 'cerrando canal', { ms: Date.now() - suscrito });
     try {
       supabase.removeChannel(canal);
     } catch {
@@ -275,7 +336,21 @@ export async function listarSolicitados(limite = 5) {
     .order('solicitado_en', { ascending: false })
     .limit(limite);
 
-  return { viajes: data || [], error: error?.message || null };
+  const lista = data || [];
+
+  /* Solo se traza el polling cuando trae algo o falla: si no, cada 4
+     segundos llenaría la consola con ruido. */
+  if (error) {
+    traza('[poll]', 'ERROR', { mensaje: error.message });
+  } else if (lista.length) {
+    traza('[poll]', 'viajes encontrados', {
+      cantidad: lista.length,
+      ids: lista.map((v) => v.id.slice(0, 8) + '…'),
+      primero: lista[0]?.origen_texto || null,
+    });
+  }
+
+  return { viajes: lista, error: error?.message || null };
 }
 
 /* ---------------------------------------------------------------- */

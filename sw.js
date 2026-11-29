@@ -12,7 +12,7 @@
      para que la app funcione sin conexión después de la primera visita.
    =================================================================== */
 
-const VERSION = 'allconductor-v1.4.0';
+const VERSION = 'allconductor-v1.5.0';
 const SHELL_CACHE = `allconductor-shell-${VERSION}`;
 const RUNTIME_CACHE = `allconductor-runtime-${VERSION}`;
 
@@ -23,6 +23,7 @@ const SHELL_ASSETS = [
   './app.js',
   './jsfiles/supabase.js',
   './jsfiles/viajes.js',
+  './jsfiles/forense.js',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',

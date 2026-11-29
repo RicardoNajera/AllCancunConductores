@@ -20,6 +20,19 @@ import {
 } from './jsfiles/supabase.js';
 
 import {
+  capturarErrores,
+  instalarDiagnostico,
+  traza,
+  fijarSesion,
+  fijarFicha
+} from './jsfiles/forense.js';
+
+/* Las trazas se instalan antes que nada: así también quedan registrados
+   los errores de arranque, que son los más difíciles de reproducir. */
+capturarErrores();
+instalarDiagnostico();
+
+import {
   ESTADO,
   getMiFichaConductor,
   crearFichaConductor,
@@ -511,11 +524,24 @@ function setOnline(online, opts = {}) {
 
   if (!silent) return;
 
+  traza('[ficha]', 'botón Conectado', {
+    online,
+    modoDemo: state.demoMode,
+    ficha: state.ficha?.id ? state.ficha.id.slice(0, 8) + '…' : null,
+    estadoFicha: state.ficha?.estado || null,
+  });
+
   /* En modo real se publica la disponibilidad y se arranca el GPS. */
   if (!state.demoMode && state.ficha?.id) {
     setEnLinea(state.ficha.id, online);
     if (online) iniciarUbicacion();
     else detenerUbicacion();
+  } else {
+    /* Si el botón no publica nada, el cliente nunca te verá: queda dicho. */
+    traza('[ficha]', 'conectado SIMULADO (no se publica en la base)', {
+      modoDemo: state.demoMode,
+      sinFicha: !state.ficha?.id,
+    });
   }
 
   if (!online) {
@@ -589,6 +615,7 @@ async function iniciarSesion() {
      el token y el SDK dispara SIGNED_IN. Sin este listener la app se
      quedaría en la pantalla de login tras elegir la cuenta. */
   onAuthChange((nueva) => {
+    fijarSesion(nueva);
     if (nueva && !state.session) {
       aplicarSesion(nueva).then(() => toast('Bienvenido de vuelta', 'check'));
       return;
@@ -635,6 +662,7 @@ async function aplicarSesion(session) {
   const { conductor, error } = await getMiFichaConductor(state.perfilId);
 
   if (error) {
+    traza('[ficha]', 'no se pudo leer', { mensaje: error });
     toast(`No se pudo leer tu ficha: ${error}`, 'alert-triangle');
     state.demoMode = true;
     actualizarModoConexion();
@@ -642,6 +670,7 @@ async function aplicarSesion(session) {
   }
 
   state.ficha = conductor;
+  fijarFicha(conductor);
 
   if (!conductor) {
     toast('Aún no tienes ficha de conductor. Créala para recibir viajes.', 'id-card');
@@ -702,6 +731,7 @@ function conectarRealtime() {
     const fila = viajes?.[0];
     if (!fila || fila.conductor_id) return;
 
+    traza('[poll]', 'respaldo encontró viaje', { viajeId: fila.id });
     openTripAlert(filaARequest(fila));
   }, 4000);
 }
@@ -823,12 +853,29 @@ function buildDemoRequest() {
 
 function openTripAlert(request) {
   if (!state.driverOnline || state.alertOpen || state.driverServiceStep !== 'idle') {
+    /* Los tres motivos por los que un viaje real no se muestra al
+       conductor. Sin esto, el usuario solo ve "no me llegó nada". */
+    traza('[viaje]', 'aviso descartado', {
+      viajeId: request?.id || null,
+      desconectado: !state.driverOnline,
+      yaHayAvisoAbierto: state.alertOpen,
+      ocupado: state.driverServiceStep !== 'idle',
+      paso: state.driverServiceStep,
+    });
     toast('Termina el viaje actual antes de recibir otro', 'info');
     return;
   }
   const req = request || buildDemoRequest();
   state.pendingRequest = req;
   state.alertOpen = true;
+
+  traza('[viaje]', 'aviso mostrado', {
+    viajeId: req.id || null,
+    real: Boolean(req.id),
+    desde: req.origin?.name || null,
+    hacia: req.dest?.name || null,
+    tarifa: req.quote?.fare ?? null,
+  });
 
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('alertOrigin', req.origin.name);
@@ -910,6 +957,12 @@ async function acceptTrip() {
   const req = state.pendingRequest;
   if (!req) return;
 
+  traza('[viaje]', 'botón Aceptar', {
+    viajeId: req.id || null,
+    demo: state.demoMode,
+    ficha: state.ficha?.id ? state.ficha.id.slice(0, 8) + '…' : null,
+  });
+
   /* La UI responde de inmediato; la confirmación con la base va aparte. */
   stopCountdown();
   state.alertOpen = false;
@@ -937,6 +990,13 @@ async function acceptTrip() {
 
     state.activeRequest = filaARequest(viaje) || req;
   } else {
+    /* Aquí se ve el motivo por el que un viaje NO se toma de verdad:
+       app en demo, sin ficha o sin id. */
+    traza('[viaje]', 'aceptar: simulado (no toca la base)', {
+      modoDemo: state.demoMode,
+      sinFicha: !state.ficha?.id,
+      sinId: !req.id,
+    });
     state.activeRequest = req;
   }
 
@@ -1219,11 +1279,17 @@ function registerServiceWorker() {
 
 /* ============================ INICIO ================================= */
 function bootstrap() {
+  traza('[app]', 'arrancando', {
+    url: location.href,
+    sw: Boolean(navigator.serviceWorker?.controller),
+  });
+
   if (window.lucide) refreshIcons();
 
   try {
     MapCtl.init();
   } catch (err) {
+    traza('[mapa]', 'no disponible', { mensaje: err?.message || String(err) });
     console.error('Mapa no disponible:', err);
     toast('No se pudo cargar el mapa. Revisa tu conexión.', 'map-off');
   }
