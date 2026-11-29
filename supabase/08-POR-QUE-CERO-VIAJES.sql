@@ -14,9 +14,11 @@ select
 from public.viajes;
 
 -- 2) Reparto por estado: ¿en qué se quedan los viajes?
+--    estado es un enum con default, así que nunca es NULL: no se puede
+--    usar coalesce con un texto, Postgres lo rechaza antes de comparar.
 select
-  coalesce(estado, '(sin estado)') as estado,
-  count(*)                         as cuantos
+  estado,
+  count(*) as cuantos
 from public.viajes
 group by estado
 order by cuantos desc;
@@ -45,10 +47,10 @@ order by cmd;
 
 -- 5) ¿Hay conductores aprobados? (con 0 nadie puede recibir nada)
 select
-  coalesce(estado, '(sin estado)') as estado_conductor,
-  count(*)                         as cuantos
+  estado::text as estado_conductor,
+  count(*)    as cuantos
 from public.conductores
-group by estado;
+group by 1;
 
 -- 6) ¿Cuántos usuarios hay registrados? (para saber si hay clientes)
 select count(*) as usuarios_registrados from auth.users;
