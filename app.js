@@ -1183,17 +1183,36 @@ function registerServiceWorker() {
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').then((reg) => {
+      // Busca una versión nueva en cada apertura
+      reg.update().catch(() => {});
+
+      /* Si ya hay una versión nueva esperando, se activa de inmediato: el
+         conductor no debería tener que recargar a mano para recibir un
+         arreglo publicado. */
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+
       reg.addEventListener('updatefound', () => {
         const sw = reg.installing;
         if (!sw) return;
         sw.addEventListener('statechange', () => {
           if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-            toast('Hay una nueva versión disponible. Recarga la app.', 'refresh-cw');
+            sw.postMessage({ type: 'SKIP_WAITING' });
           }
         });
       });
     }).catch(() => {
       /* sin caché offline */
+    });
+
+    /* Al tomar el control la versión nueva, se recarga una sola vez para
+       pasar a ejecutar el código recién publicado. */
+    let recargando = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (recargando) return;
+      recargando = true;
+      location.reload();
     });
   });
 }

@@ -1,14 +1,18 @@
 /* ===================================================================
    All Conductor — Service Worker
    Estrategia:
-   - App shell (index.html, manifest, iconos) -> cache-first con
-     revalidación en segundo plano (stale-while-revalidate).
+   - Código propio (app.js, jsfiles/, config.js) -> NETWORK-FIRST.
+     Antes era stale-while-revalidate: servía la copia vieja y recién
+     en la siguiente visita traía la nueva, así que un arreglo publicado
+     requería recargar dos veces (y con suerte). Ahora siempre se ejecuta
+     lo último; la caché solo responde si no hay conexión.
    - Navegaciones -> network-first con fallback al shell cacheado.
+   - Imágenes e iconos -> cache-first: pesan y no cambian.
    - CDNs (Tailwind, Leaflet, fuentes, Lucide) -> cache-first runtime
      para que la app funcione sin conexión después de la primera visita.
    =================================================================== */
 
-const VERSION = 'allconductor-v1.3.0';
+const VERSION = 'allconductor-v1.4.0';
 const SHELL_CACHE = `allconductor-shell-${VERSION}`;
 const RUNTIME_CACHE = `allconductor-runtime-${VERSION}`;
 
@@ -89,6 +93,33 @@ async function staleWhileRevalidate(request, cacheName) {
   });
 }
 
+/* Código propio: red primero, caché solo como respaldo sin conexión. */
+async function networkFirstCode(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) cache.put(request, response.clone());
+    return response;
+  } catch (error) {
+    const cached = await cache.match(request);
+    return (
+      cached ||
+      new Response('// Sin conexión', {
+        status: 503,
+        headers: { 'Content-Type': 'text/javascript; charset=utf-8' }
+      })
+    );
+  }
+}
+
+/* ¿Es código propio de la app? (lo que no conviene servir viejo) */
+const isAppCode = (url) =>
+  /\.(js|css|json|webmanifest)$/i.test(new URL(url).pathname);
+
+/* Imágenes, iconos y fuentes: pesados y estables. */
+const isHeavyStable = (url) =>
+  /\.(png|jpe?g|webp|avif|gif|svg|ico|woff2?|ttf|otf)$/i.test(new URL(url).pathname);
+
 async function networkFirstNavigation(request) {
   try {
     const response = await fetch(request);
@@ -140,6 +171,27 @@ self.addEventListener('fetch', (event) => {
 
   if (isNavigation(request)) {
     event.respondWith(networkFirstNavigation(request));
+    return;
+  }
+
+  // Código propio del mismo origen: red primero, para no servir JS viejo.
+  const mismoOrigen = new URL(request.url).origin === self.location.origin;
+  if (mismoOrigen && isAppCode(request.url)) {
+    event.respondWith(networkFirstCode(request));
+    return;
+  }
+
+  // Imágenes e iconos propios: cache primero, pesan y no cambian.
+  if (mismoOrigen && isHeavyStable(request.url)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.ok) cache.put(request, response.clone());
+        return response;
+      })
+    );
     return;
   }
 
