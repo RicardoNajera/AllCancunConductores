@@ -28,12 +28,11 @@ from auth.users u
 where u.id = c.perfil_id
   and u.email = 'annymena.29@gmail.com';         -- ← TU CORREO AQUÍ
 
--- 4) Asegurar que su perfil tenga el rol de conductor
-update public.perfiles p
-   set rol = 'conductor'
-from auth.users u
-where u.id = p.id
-  and u.email = 'annymena.29@gmail.com';         -- ← TU CORREO AQUÍ
+-- 4) Su perfil NO se toca: `rol` es el enum rol_usuario, cuyo único valor
+--    de aplicación es 'cliente' y no incluye 'conductor'. Además cambiarlo
+--    es privilegio del sistema. Que alguien sea conductor lo determina su
+--    fila en public.conductores, no el rol del perfil (ver
+--    jsfiles/supabase.js, ensureProfile).
 
 notify pgrst, 'reload schema';
 
@@ -42,3 +41,13 @@ select c.id, u.email, c.estado, c.vehiculo, c.en_linea
 from public.conductores c
 join auth.users u on u.id = c.perfil_id
 order by c.creado_en desc nulls last;
+
+-- 6) Si el paso 2 falló con 22P02 (valor de enum inexistente), esta consulta
+--    lista los valores permitidos para escribir el correcto.
+select t.typname as tipo, e.enumlabel as valor, e.enumsortorder as orden
+from pg_type t
+join pg_enum e on e.enumtypid = t.oid
+join pg_namespace n on n.oid = t.typnamespace
+where n.nspname = 'public'
+  and t.typname in ('rol_usuario', 'estado_conductor', 'vehiculo_tipo')
+order by t.typname, e.enumsortorder;
