@@ -519,7 +519,16 @@ function setOnline(online, opts = {}) {
     box.style.background = online ? 'rgba(22,224,163,.08)' : 'rgba(148,163,184,.08)';
     box.style.borderColor = online ? 'rgba(22,224,163,.28)' : 'rgba(148,163,184,.28)';
     if (title) title.textContent = online ? 'Esperando solicitudes' : 'Estás desconectado';
-    if (sub) sub.textContent = online ? 'Cerca de Mercado 28 · Zona centro' : 'Actívate para recibir viajes';
+    if (sub) {
+      /* Si no está aprobado o no hay sesión, la app NO escucha viajes.
+         Decir "Esperando solicitudes" ahí sería mentira: el mensaje
+         explica qué falta en vez de simular que todo está en orden. */
+      if (!online) sub.textContent = 'Actívate para recibir viajes';
+      else if (state.demoMode) sub.textContent = 'Sin sesión: inicia sesión para recibir viajes reales';
+      else if (!state.ficha) sub.textContent = 'Sin ficha de conductor: no se pueden recibir viajes';
+      else if (state.ficha.estado !== 'aprobado') sub.textContent = `Ficha ${state.ficha.estado || 'sin estado'}: falta aprobación`;
+      else sub.textContent = 'Cerca de Mercado 28 · Zona centro';
+    }
   }
 
   if (!silent) return;
@@ -707,7 +716,21 @@ async function restaurarViajeActivo() {
 function conectarRealtime() {
   cerrarConexion();
 
-  if (state.demoMode || !state.ficha || state.ficha.estado !== 'aprobado') return;
+  /* Cada salida temprana deja su motivo en la consola: antes la app se
+     quedaba diciendo "Esperando solicitudes" sin escuchar nada, y desde
+     fuera era imposible saber cuál de las cuatro condiciones fallaba. */
+  if (state.demoMode) {
+    traza('[rt]', 'sin escuchar: modo demo (falta iniciar sesión)');
+    return;
+  }
+  if (!state.ficha) {
+    traza('[rt]', 'sin escuchar: no hay ficha de conductor');
+    return;
+  }
+  if (state.ficha.estado !== 'aprobado') {
+    traza('[rt]', 'sin escuchar: ficha NO aprobada', { estado: state.ficha.estado });
+    return;
+  }
 
   escucharViajesNuevos((fila) => {
     if (!state.driverOnline) return;

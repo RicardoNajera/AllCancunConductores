@@ -12,7 +12,7 @@
      para que la app funcione sin conexión después de la primera visita.
    =================================================================== */
 
-const VERSION = 'allconductor-v1.5.0';
+const VERSION = 'allconductor-v1.5.1';
 const SHELL_CACHE = `allconductor-shell-${VERSION}`;
 const RUNTIME_CACHE = `allconductor-runtime-${VERSION}`;
 
