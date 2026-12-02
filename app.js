@@ -997,7 +997,20 @@ async function acceptTrip() {
     const { viaje, perdido, error } = await aceptarViaje(req.id);
 
     if (error) {
-      toast(`No se pudo aceptar: ${error}`, 'alert-triangle');
+      /* El error de enum es opaco. Se traduce a algo accionable para que
+         no se quede uno adivinando: es un problema de base, no del viaje. */
+      const esEnum = /invalid input value for enum/i.test(error);
+      const esRpc   = /could not find the function|does not exist/i.test(error);
+
+      if (esEnum) {
+        toast('La base rechaza el estado "aceptado". Corre el script 15-FIX-ENUM-AUTOMATICO.sql en Supabase.', 'shield-check');
+      } else if (esRpc) {
+        toast('Falta la función tomar_viaje en Supabase. Corre el script 04-FIX-tomar-viaje.sql.', 'shield-check');
+      } else {
+        toast(`No se pudo aceptar: ${error}`, 'alert-triangle');
+      }
+
+      traza('[viaje]', 'aceptar: fallo traducido', { error, esEnum, esRpc });
       state.driverServiceStep = 'idle';
       renderDriverServiceState();
       return;
