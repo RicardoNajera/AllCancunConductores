@@ -1,82 +1,109 @@
 -- ══════════════════════════════════════════════════════════════════════
---  DIAGNÓSTICO — UNA SOLA FILA, SIN AGREGADOS, SIN UNION
+--  DIAGNÓSTICO · CERO AGREGADOS
 --
 --  Supabase → SQL Editor → New query → pega TODO → Run
 --
---  Devuelve SIEMPRE exactamente 1 fila con 12 columnas.
---  No usa string_agg ni union: no puede dar error de agregado.
---  No modifica nada.
+--  No usa count, min, max, sum ni string_agg. Devuelve exactamente
+--  UNA fila con 11 columnas. No modifica nada.
 -- ══════════════════════════════════════════════════════════════════════
 
 select
-  /* 1 · El default de la columna: el sospechoso principal */
+  /* 1 · EL SOSPECHOSO: el default de viajes.estado */
   coalesce((
     select c.column_default
       from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = 'viajes'
-       and c.column_name = 'estado'
-  ), '(SIN DEFAULT)')                                        as default_estado,
+     where c.table_schema = 'public'
+       and c.table_name   = 'viajes'
+       and c.column_name  = 'estado'
+     limit 1
+  ), '(SIN DEFAULT)')                    as default_estado,
 
-  /* 2 · El tipo real */
+  /* 2 · Tipo real de la columna */
   coalesce((
     select c.udt_name
       from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = 'viajes'
-       and c.column_name = 'estado'
-  ), '(NO EXISTE)')                                          as tipo_estado,
+     where c.table_schema = 'public'
+       and c.table_name   = 'viajes'
+       and c.column_name  = 'estado'
+     limit 1
+  ), '(NO EXISTE)')                      as tipo_estado,
 
   /* 3 · ¿Acepta NULL? */
   coalesce((
     select c.is_nullable
       from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = 'viajes'
-       and c.column_name = 'estado'
-  ), '?')                                                    as acepta_null,
+     where c.table_schema = 'public'
+       and c.table_name   = 'viajes'
+       and c.column_name  = 'estado'
+     limit 1
+  ), '?')                                as acepta_null,
 
-  /* 4 · Cuántas versiones de tomar_viaje hay */
-  (select count(*) from pg_proc p
-     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'tomar_viaje')
-                                                             as versiones_tomar_viaje,
-
-  /* 5 · La firma exacta */
+  /* 4 · La firma de tomar_viaje (si hay varias, sale la primera) */
   coalesce((
-    select min(p.oid::regprocedure::text) from pg_proc p
-     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'tomar_viaje'
-  ), '(NO EXISTE)')                                          as firma_tomar_viaje,
+    select p.oid::regprocedure::text
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'tomar_viaje'
+     limit 1
+  ), '(NO EXISTE)')                      as firma_tomar_viaje,
 
-  /* 6 · Cuántos triggers tiene viajes */
-  (select count(*) from pg_trigger t
-     join pg_class c on c.oid = t.tgrelid
-     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = 'public' and c.relname = 'viajes'
-      and not t.tgisinternal)                                as triggers_viajes,
+  /* 5 · ¿Cuántos parámetros tiene? */
+  coalesce((
+    select p.pronargs::text
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'tomar_viaje'
+     limit 1
+  ), '?')                                as num_parametros,
 
-  /* 7 · Cuántas políticas UPDATE */
-  (select count(*) from pg_policies
-    where schemaname = 'public' and tablename = 'viajes'
-      and cmd = 'UPDATE')                                    as politicas_update,
+  /* 6 · Cuerpo de la función: ¿usa p_estado o escribe estado a mano? */
+  coalesce((
+    select case
+             when pg_get_functiondef(p.oid) ilike '%p_estado%'    then '⚠ USA p_estado'
+             when pg_get_functiondef(p.oid) ilike '%estado = %'  then 'escribe estado'
+             else 'no toca estado'
+           end
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'tomar_viaje'
+     limit 1
+  ), '?')                                as que_hace_con_estado,
 
-  /* 8 · Total de viajes */
-  (select count(*) from public.viajes)                       as total_viajes,
+  /* 7 · Triggers de viajes */
+  coalesce((
+    select t.tgname
+      from pg_trigger t
+      join pg_class c      on c.oid = t.tgrelid
+      join pg_namespace n  on n.oid = c.relnamespace
+     where n.nspname = 'public'
+       and c.relname = 'viajes'
+       and not t.tgisinternal
+     limit 1
+  ), '(NINGUNO)')                        as primer_trigger,
+
+  /* 8 · Política UPDATE */
+  coalesce((
+    select pol.policyname
+      from pg_policies pol
+     where pol.schemaname = 'public'
+       and pol.tablename  = 'viajes'
+       and pol.cmd        = 'UPDATE'
+     limit 1
+  ), '(NINGUNA)')                        as politica_update,
 
   /* 9 · El viaje que falla */
   coalesce((
-    select v.estado::text || ' / conductor=' || coalesce(v.conductor_id::text, 'NULL')
+    select v.estado::text
       from public.viajes v
      where v.id = 'a9dfbf3b-bd91-40b7-9834-3d64e60d428d'
-  ), '(ya no existe)')                                       as viaje_que_falla,
+     limit 1
+  ), '(ya no existe)')                   as estado_del_viaje_que_falla,
 
-  /* 10 · Valores reales que hay en la columna */
-  coalesce((
-    select string_agg(distinct v.estado::text, ', ')
-      from public.viajes v
-  ), '(sin viajes)')                                         as estados_en_uso,
+  /* 10 · Versión */
+  current_setting('server_version')      as pg_version,
 
-  /* 11 · Versión de la base */
-  current_setting('server_version')                          as pg_version,
-
-  /* 12 · ¿En qué base estoy corriendo esto? */
-  current_database() || ' @ ' || coalesce(host(inet_server_addr()), 'local')
-                                                             as base_actual;
+  /* 11 · Base en la que corre esto */
+  current_database()                     as base_actual;
