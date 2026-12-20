@@ -42,6 +42,7 @@ import {
   cambiarEstado,
   rechazarViaje,
   getMiViajeActivo,
+  escucharViaje,
   escucharViajesNuevos,
   listarSolicitados,
   filaARequest
@@ -109,7 +110,8 @@ const state = {
   canalCierre: null,        // función para cerrar el canal de Realtime
   pollTimer: null,          // respaldo por si Realtime no está activo
   geoWatch: null,           // watchPosition mientras está en línea
-  rechazados: new Set()     // viajes que este conductor ya descartó
+  rechazados: new Set(),    // viajes que este conductor ya descartó
+  viajeCierre: null         // cierre del canal que vigila el viaje activo
 };
 
 /* ------------------------------ Utilidades --------------------------- */
@@ -713,6 +715,72 @@ async function restaurarViajeActivo() {
 
   renderDriverServiceState();
   toast('Seguimos donde ibas: retomaste tu viaje', 'rotate-ccw');
+  vigilarViajeActivo(viaje.id);
+}
+
+/** Deja de vigilar el viaje activo. */
+function cerrarVigilancia() {
+  if (state.viajeCierre) {
+    state.viajeCierre();
+    state.viajeCierre = null;
+  }
+}
+
+/**
+ * Vigila el viaje que el conductor ya tomó: si el cliente lo cancela,
+ * se entera al instante y suelta la pantalla del servicio.
+ */
+async function vigilarViajeActivo(viajeId) {
+  cerrarVigilancia();
+  if (state.demoMode || !viajeId) return;
+
+  state.viajeCierre = await escucharViaje(viajeId, (fila) => {
+    if (fila.estado === ESTADO.CANCELADO && fila.cancelado_por !== 'conductor') {
+      clienteCancelo(fila);
+    }
+  });
+}
+
+/** El cliente canceló: se avisa fuerte y el panel queda libre. */
+function clienteCancelo(fila) {
+  const req = state.activeRequest;
+  if (!req) return;
+
+  cerrarVigilancia();
+  state.driverServiceStep = 'idle';
+  state.activeRequest = null;
+  state.pendingRequest = null;
+  state.alertOpen = false;
+
+  Sound.alert();
+  toast(`${req.passenger} canceló el viaje`, 'x-circle');
+  pushHistory({
+    kind: 'rejected',
+    label: `Cancelado por ${req.passenger}`,
+    detail: `${req.origin.name} → ${req.dest.name}`,
+    amount: '—'
+  });
+
+  renderDriverServiceState();
+  MapCtl.removeAssignedMoto();
+  MapCtl.clearRoute();
+
+  const title = $('#driverStateTitle');
+  const sub = $('#driverStateSub');
+  if (title) title.textContent = `${req.passenger} canceló el viaje`;
+  if (sub) sub.textContent = 'Tranquilo, sigues en línea para el siguiente';
+
+  traza('[viaje]', 'cancelado por el cliente', {
+    viajeId: req.id || null,
+    pasajero: req.passenger,
+    motivo: fila?.cancelado_motivo || null,
+  });
+
+  setTimeout(() => {
+    if (state.driverServiceStep === 'idle' && !state.activeRequest) {
+      setOnline(state.driverOnline);
+    }
+  }, 6000);
 }
 
 /** Abre el canal de Realtime y arranca el respaldo por polling. */
@@ -752,7 +820,16 @@ function conectarRealtime() {
      conductor está en otro paso, así que no se duplica nada. */
   state.pollTimer = setInterval(async () => {
     if (!state.driverOnline) return;
-    if (state.alertOpen || state.driverServiceStep !== 'idle') return;
+
+    if (state.alertOpen || state.driverServiceStep !== 'idle') {
+      /* Con viaje en curso, el sondeo vigila que siga siendo suyo: si la
+         base ya no lo devuelve, el cliente lo canceló y Realtime no llegó. */
+      if (state.activeRequest?.id && state.ficha?.id) {
+        const { viaje } = await getMiViajeActivo(state.ficha.id);
+        if (!viaje) clienteCancelo(null);
+      }
+      return;
+    }
 
     const { viajes } = await listarSolicitados(1);
     const fila = viajes?.[0];
@@ -770,6 +847,7 @@ function cerrarConexion() {
     state.canalCierre();
     state.canalCierre = null;
   }
+  cerrarVigilancia();
   if (state.pollTimer) {
     clearInterval(state.pollTimer);
     state.pollTimer = null;
@@ -1042,6 +1120,7 @@ async function acceptTrip() {
   }
 
   state.driverServiceStep = 'asignado';
+  vigilarViajeActivo(state.activeRequest?.id || null);
   Sound.success();
 
   const nombre = state.activeRequest?.passenger || 'el pasajero';
@@ -1236,6 +1315,7 @@ function driverFinishTrip() {
 
   state.driverServiceStep = 'idle';
   state.activeRequest = null;
+  cerrarVigilancia();
   Sound.success();
   toast(`¡Hemos llegado! Cobro registrado · ${fmtMoney(fare)} MXN`, 'banknote');
   renderDriverStats();

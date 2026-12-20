@@ -357,6 +357,45 @@ export async function escucharViajesNuevos(onNuevo) {
 }
 
 /**
+ * Escucha los cambios del viaje que el conductor ya tomó.
+ * Sirve para enterarse al instante de que el cliente lo canceló.
+ * Devuelve la función para cerrar el canal.
+ */
+export async function escucharViaje(viajeId, onCambio) {
+  const supabase = await getSupabase();
+  if (!supabase || !viajeId) return () => {};
+
+  traza('[rt]', 'vigilando viaje propio', { viajeId });
+
+  const canal = supabase
+    .channel(`viaje-conductor-${viajeId}`)
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'viajes', filter: `id=eq.${viajeId}` },
+      (payload) => {
+        const fila = payload?.new;
+        traza('[rt]', 'viaje propio cambió', {
+          viajeId,
+          estado: fila?.estado || null,
+          por: fila?.cancelado_por || null,
+        });
+        if (fila) onCambio(fila);
+      }
+    )
+    .subscribe((estado, err) => {
+      traza('[rt]', 'canal viaje propio:' + estado, { viajeId, error: err?.message || null });
+    });
+
+  return () => {
+    try {
+      supabase.removeChannel(canal);
+    } catch {
+      /* canal ya cerrado */
+    }
+  };
+}
+
+/**
  * Respaldo por si Realtime no está activado: trae los viajes
  * solicitados más recientes. Se llama cada N segundos.
  */
