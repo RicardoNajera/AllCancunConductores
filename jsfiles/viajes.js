@@ -19,6 +19,8 @@ export const ESTADO = {
   ACEPTADO: 'aceptado',
   EN_CAMINO: 'en_camino',
   A_BORDO: 'a_bordo',
+  EN_VIAJE: 'en_viaje',
+  LLEGADO: 'llegado',
   COMPLETADO: 'completado',
   CANCELADO: 'cancelado'
 };
@@ -289,7 +291,7 @@ export async function getMiViajeActivo(conductorId) {
     .from('viajes')
     .select(CAMPOS)
     .eq('conductor_id', conductorId)
-    .in('estado', [ESTADO.ACEPTADO, ESTADO.EN_CAMINO, ESTADO.A_BORDO])
+    .in('estado', [ESTADO.ACEPTADO, ESTADO.EN_CAMINO, ESTADO.A_BORDO, ESTADO.EN_VIAJE, ESTADO.LLEGADO])
     .order('solicitado_en', { ascending: false })
     .limit(1)
     .maybeSingle();

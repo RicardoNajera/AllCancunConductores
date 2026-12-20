@@ -705,9 +705,11 @@ async function restaurarViajeActivo() {
   state.pendingRequest = null;
   state.alertOpen = false;
 
-  if (viaje.estado === ESTADO.ACEPTADO) state.driverServiceStep = 'toPickup';
-  else if (viaje.estado === ESTADO.EN_CAMINO) state.driverServiceStep = 'arrived';
-  else state.driverServiceStep = 'toDropoff';
+  if (viaje.estado === ESTADO.ACEPTADO) state.driverServiceStep = 'asignado';
+  else if (viaje.estado === ESTADO.EN_CAMINO) state.driverServiceStep = 'enCamino';
+  else if (viaje.estado === ESTADO.A_BORDO) state.driverServiceStep = 'aBordo';
+  else if (viaje.estado === ESTADO.LLEGADO) state.driverServiceStep = 'llegado';
+  else state.driverServiceStep = 'enViaje';
 
   renderDriverServiceState();
   toast('Seguimos donde ibas: retomaste tu viaje', 'rotate-ccw');
@@ -1039,7 +1041,7 @@ async function acceptTrip() {
     state.activeRequest = req;
   }
 
-  state.driverServiceStep = 'toPickup';
+  state.driverServiceStep = 'asignado';
   Sound.success();
 
   const nombre = state.activeRequest?.passenger || 'el pasajero';
@@ -1085,9 +1087,14 @@ function renderDriverServiceState() {
   const title = $('#driverStateTitle');
   const sub = $('#driverStateSub');
   const actions = $('#driverTripActions');
-  const arrived = $('#arrivedBtn');
-  const start = $('#startBtn');
-  const finish = $('#finishBtn');
+  const btns = {
+    go: $('#goBtn'),
+    arrived: $('#arrivedBtn'),
+    board: $('#boardBtn'),
+    start: $('#startBtn'),
+    end: $('#endBtn'),
+    finish: $('#finishBtn')
+  };
   const req = state.activeRequest;
   const step = state.driverServiceStep;
 
@@ -1103,42 +1110,75 @@ function renderDriverServiceState() {
 
   actions?.classList.remove('hidden');
   const show = (el, on) => { if (el) el.classList.toggle('hidden', !on); };
+  Object.values(btns).forEach((el) => show(el, false));
 
-  if (step === 'toPickup') {
-    icon?.setAttribute('data-lucide', 'map-pin');
-    if (title) title.textContent = `Viaje asignado · ${req.passenger} te espera`;
+  if (step === 'asignado') {
+    icon?.setAttribute('data-lucide', 'navigation');
+    if (title) title.textContent = `Asignado · ${req.passenger} te espera`;
     if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti`;
-    show(arrived, true); show(start, false); show(finish, false);
-  } else if (step === 'arrived') {
-    icon?.setAttribute('data-lucide', 'user-check');
+    show(btns.go, true);
+  } else if (step === 'enCamino') {
+    icon?.setAttribute('data-lucide', 'map-pin');
+    if (title) title.textContent = `En camino a ${req.passenger}`;
+    if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti`;
+    show(btns.arrived, true);
+  } else if (step === 'enPunto') {
+    icon?.setAttribute('data-lucide', 'bell');
     if (title) title.textContent = '¡Has llegado!';
     if (sub) sub.textContent = `Recoge a ${req.passenger} · luego rumbo a ${req.dest.name}`;
-    show(arrived, false); show(start, true); show(finish, false);
-  } else if (step === 'toDropoff') {
-    icon?.setAttribute('data-lucide', 'navigation');
-    if (title) title.textContent = `A bordo · en viaje con ${req.passenger}`;
+    show(btns.board, true);
+  } else if (step === 'aBordo') {
+    icon?.setAttribute('data-lucide', 'user-check');
+    if (title) title.textContent = `A bordo · ${req.passenger} ya subió`;
     if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km`;
-    show(arrived, false); show(start, false); show(finish, true);
+    show(btns.start, true);
+  } else if (step === 'enViaje') {
+    icon?.setAttribute('data-lucide', 'navigation');
+    if (title) title.textContent = `En camino al destino con ${req.passenger}`;
+    if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km`;
+    show(btns.end, true);
+  } else if (step === 'llegado') {
+    icon?.setAttribute('data-lucide', 'flag');
+    if (title) title.textContent = '¡Hemos llegado!';
+    if (sub) sub.textContent = `${req.dest.name} · cobra y cierra el viaje`;
+    show(btns.finish, true);
   }
   refreshIcons();
 }
 
-function driverArrived() {
-  if (state.driverServiceStep !== 'toPickup') return;
-  state.driverServiceStep = 'arrived';
-  Sound.message();
-  toast(`Le avisamos a ${state.activeRequest?.passenger || 'tu pasajero'}: ya estás ahí`, 'bell');
+function goToPickup() {
+  if (state.driverServiceStep !== 'asignado') return;
+  state.driverServiceStep = 'enCamino';
+  Sound.tap();
+  toast(`¡Vamos! Rumbo a ${state.activeRequest?.origin?.name || 'tu pasajero'}`, 'navigation');
   renderDriverServiceState();
   sincronizarEstado(ESTADO.EN_CAMINO);
 }
 
+function driverArrived() {
+  if (state.driverServiceStep !== 'enCamino') return;
+  state.driverServiceStep = 'enPunto';
+  Sound.message();
+  toast(`Le avisamos a ${state.activeRequest?.passenger || 'tu pasajero'}: ya estás ahí`, 'bell');
+  renderDriverServiceState();
+}
+
+function boardPassenger() {
+  if (state.driverServiceStep !== 'enPunto') return;
+  state.driverServiceStep = 'aBordo';
+  Sound.success();
+  toast(`${state.activeRequest?.passenger || 'Tu pasajero'} ya va a bordo`, 'user-check');
+  renderDriverServiceState();
+  sincronizarEstado(ESTADO.A_BORDO);
+}
+
 function driverStartTrip() {
-  if (state.driverServiceStep !== 'arrived') return;
-  state.driverServiceStep = 'toDropoff';
+  if (state.driverServiceStep !== 'aBordo') return;
+  state.driverServiceStep = 'enViaje';
   Sound.success();
   toast(`¡Arrancamos! Rumbo a ${state.activeRequest?.dest?.name || 'tu destino'}`, 'play');
   renderDriverServiceState();
-  sincronizarEstado(ESTADO.A_BORDO);
+  sincronizarEstado(ESTADO.EN_VIAJE);
 
   const req = state.activeRequest;
   if (!req) return;
@@ -1147,9 +1187,18 @@ function driverStartTrip() {
     MapCtl.drawRoute(req.origin, req.dest);
     MapCtl.fitPoints([req.origin, req.dest], { padding: [70, 120] });
     MapCtl.animateAlong(req.origin, req.dest, APP.rideDurationMs, null, () => {
-      if (state.driverServiceStep === 'toDropoff') toast(`Ya estamos en ${req.dest.name} · cierra el viaje para cobrar`, 'flag');
+      if (state.driverServiceStep === 'enViaje') toast(`Ya estamos en ${req.dest.name} · marca ¡Hemos llegado!`, 'flag');
     });
   }
+}
+
+function driverArriveEnd() {
+  if (state.driverServiceStep !== 'enViaje') return;
+  state.driverServiceStep = 'llegado';
+  Sound.message();
+  toast(`¡Hemos llegado a ${state.activeRequest?.dest?.name || 'tu destino'}!`, 'flag');
+  renderDriverServiceState();
+  sincronizarEstado(ESTADO.LLEGADO);
 }
 
 /** Escribe el nuevo estado en Supabase (solo en modo real). */
@@ -1165,6 +1214,7 @@ function sincronizarEstado(nuevoEstado) {
 function driverFinishTrip() {
   const req = state.activeRequest;
   if (!req) return;
+  if (state.driverServiceStep !== 'llegado' && state.driverServiceStep !== 'enViaje') return;
   const fare = req.quote.fare;
 
   /* Se cierra en Supabase antes de limpiar la UI: si falla, el viaje
@@ -1219,8 +1269,11 @@ function bindEvents() {
   $('#logoutBtn')?.addEventListener('click', () => {
     if (confirm('¿Cerrar sesión de conductor?')) cerrarSesionUI(true);
   });
+  $('#goBtn')?.addEventListener('click', goToPickup);
   $('#arrivedBtn')?.addEventListener('click', driverArrived);
+  $('#boardBtn')?.addEventListener('click', boardPassenger);
   $('#startBtn')?.addEventListener('click', driverStartTrip);
+  $('#endBtn')?.addEventListener('click', driverArriveEnd);
   $('#finishBtn')?.addEventListener('click', driverFinishTrip);
   $('#clearHistory')?.addEventListener('click', () => {
     state.stats.history = [];

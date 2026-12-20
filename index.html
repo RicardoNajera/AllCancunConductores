@@ -135,14 +135,23 @@
               </div>
             </div>
             <div class="flex gap-2 mt-3 hidden" id="driverTripActions">
-              <button type="button" id="arrivedBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px]">
+              <button type="button" id="goBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
+                <i data-lucide="navigation" class="w-4 h-4"></i> Voy en camino
+              </button>
+              <button type="button" id="arrivedBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
                 <i data-lucide="map-pin" class="w-4 h-4"></i> He llegado
               </button>
+              <button type="button" id="boardBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
+                <i data-lucide="user-check" class="w-4 h-4"></i> Ya está a bordo
+              </button>
               <button type="button" id="startBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
-                <i data-lucide="play" class="w-4 h-4"></i> Ya está a bordo
+                <i data-lucide="play" class="w-4 h-4"></i> Arrancar viaje
+              </button>
+              <button type="button" id="endBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
+                <i data-lucide="flag" class="w-4 h-4"></i> ¡Hemos llegado!
               </button>
               <button type="button" id="finishBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
-                <i data-lucide="flag" class="w-4 h-4"></i> ¡Hemos llegado!
+                <i data-lucide="banknote" class="w-4 h-4"></i> Cobrar y finalizar
               </button>
             </div>
           </div>
