@@ -478,7 +478,7 @@ function renderDriverHistory() {
   const box = $('#driverHistory');
   if (!box) return;
   if (!state.stats.history.length) {
-    box.innerHTML = '<p class="hist-empty">Sin viajes todavía. Presiona “Recibir viaje” para simular una solicitud.</p>';
+    box.innerHTML = '<p class="hist-empty">Aún no hay viajes hoy. Conéctate y el primero llega solito.</p>';
     return;
   }
   box.innerHTML = state.stats.history
@@ -506,7 +506,7 @@ function setOnline(online, opts = {}) {
 
   btn.setAttribute('aria-pressed', String(online));
   if (label) {
-    label.textContent = online ? 'Conectado' : 'Desconectado';
+    label.textContent = online ? 'En línea' : 'Desconectado';
     label.style.color = online ? '#16e0a3' : '#94a3b8';
   }
   btn.style.background = online ? 'rgba(22,224,163,.10)' : 'rgba(255,255,255,.05)';
@@ -519,16 +519,16 @@ function setOnline(online, opts = {}) {
   if (box && !state.pendingRequest && state.driverServiceStep === 'idle') {
     box.style.background = online ? 'rgba(22,224,163,.08)' : 'rgba(148,163,184,.08)';
     box.style.borderColor = online ? 'rgba(22,224,163,.28)' : 'rgba(148,163,184,.28)';
-    if (title) title.textContent = online ? 'Esperando solicitudes' : 'Estás desconectado';
+    if (title) title.textContent = online ? 'Todo listo para rodar' : 'Descansando un rato';
     if (sub) {
       /* Si no está aprobado o no hay sesión, la app NO escucha viajes.
-         Decir "Esperando solicitudes" ahí sería mentira: el mensaje
+         Decir "Todo listo" ahí sería mentira: el mensaje
          explica qué falta en vez de simular que todo está en orden. */
-      if (!online) sub.textContent = 'Actívate para recibir viajes';
-      else if (state.demoMode) sub.textContent = 'Sin sesión: inicia sesión para recibir viajes reales';
-      else if (!state.ficha) sub.textContent = 'Sin ficha de conductor: no se pueden recibir viajes';
-      else if (state.ficha.estado !== 'aprobado') sub.textContent = `Ficha ${state.ficha.estado || 'sin estado'}: falta aprobación`;
-      else sub.textContent = 'Cerca de Mercado 28 · Zona centro';
+      if (!online) sub.textContent = 'Conéctate y empiezan a llegar';
+      else if (state.demoMode) sub.textContent = 'Entra con Google para viajes reales';
+      else if (!state.ficha) sub.textContent = 'Aún no tienes ficha de conductor';
+      else if (state.ficha.estado !== 'aprobado') sub.textContent = `Tu ficha está "${state.ficha.estado || 'en revisión'}"`;
+      else sub.textContent = 'En línea · Cancún';
     }
   }
 
@@ -556,9 +556,9 @@ function setOnline(online, opts = {}) {
 
   if (!online) {
     closeTripAlert(true);
-    toast('Te desconectaste de la plataforma', 'wifi-off');
+    toast('Desconectado. Aquí te esperamos cuando vuelvas', 'wifi-off');
   } else {
-    toast('Ya estás en línea, recibirás viajes', 'wifi');
+    toast('¡En línea! Los viajes ya te llegan', 'wifi');
   }
 }
 
@@ -683,9 +683,9 @@ async function aplicarSesion(session) {
   fijarFicha(conductor);
 
   if (!conductor) {
-    toast('Aún no tienes ficha de conductor. Créala para recibir viajes.', 'id-card');
+    toast('Aún no tienes ficha de conductor. En cuanto la crees, empiezan los viajes.', 'id-card');
   } else if (conductor.estado !== 'aprobado') {
-    toast(`Tu cuenta está "${conductor.estado}". Un administrador debe aprobarla.`, 'clock');
+    toast(`Tu cuenta está "${conductor.estado}". En cuanto te aprueben, llegan los viajes.`, 'clock');
   }
 
   actualizarModoConexion();
@@ -710,7 +710,7 @@ async function restaurarViajeActivo() {
   else state.driverServiceStep = 'toDropoff';
 
   renderDriverServiceState();
-  toast('Retomaste tu viaje en curso', 'rotate-ccw');
+  toast('Seguimos donde ibas: retomaste tu viaje', 'rotate-ccw');
 }
 
 /** Abre el canal de Realtime y arranca el respaldo por polling. */
@@ -908,7 +908,7 @@ function openTripAlert(request) {
   set('alertPickup', fmtKm(req.pickupKm));
   set('alertDist', `${req.quote.km.toFixed(1)} km`);
   set('alertFare', fmtMoney(req.quote.fare));
-  set('alertSub', `${req.passenger} · ${req.origin.area || 'Zona centro'}`);
+  set('alertSub', `${req.passenger} quiere ir contigo`);
   set('countdownText', String(APP.alertSeconds));
 
   const ring = $('#countdownCircle');
@@ -959,11 +959,11 @@ function expireTripAlert() {
   $('#tripAlert')?.classList.remove('is-open');
   pushHistory({
     kind: 'rejected',
-    label: `Solicitud expirada · ${req.origin.name}`,
-    detail: `Hacia ${req.dest.name} · sin respuesta`,
+    label: `Sin respuesta · ${req.origin.name}`,
+    detail: `${req.origin.name} → ${req.dest.name}`,
     amount: '—'
   });
-  toast('La solicitud expiró', 'timer');
+  toast('Ese viaje ya no está disponible', 'timer');
 }
 
 function closeTripAlert(silent = false) {
@@ -1021,7 +1021,7 @@ async function acceptTrip() {
 
     if (perdido) {
       Sound.tap();
-      toast('Otro conductor lo tomó primero', 'x');
+      toast('Uy, otro conductor llegó primero', 'x');
       state.driverServiceStep = 'idle';
       renderDriverServiceState();
       return;
@@ -1043,11 +1043,11 @@ async function acceptTrip() {
   Sound.success();
 
   const nombre = state.activeRequest?.passenger || 'el pasajero';
-  toast(`Viaje aceptado · ${nombre} te espera`, 'check');
+  toast(`¡Viaje para ti! ${nombre} te espera`, 'check');
   pushHistory({
     kind: 'accepted',
-    label: `Aceptado · ${nombre} en ${req.origin.name}`,
-    detail: `Hacia ${req.dest.name} · ${req.quote.km.toFixed(1)} km`,
+    label: `Viaje asignado · ${nombre} te espera`,
+    detail: `${req.origin.name} → ${req.dest.name} · ${req.quote.km.toFixed(1)} km`,
     amount: fmtMoney(req.quote.fare)
   });
   renderDriverServiceState();
@@ -1062,7 +1062,7 @@ async function rejectTrip() {
   state.pendingRequest = null;
   $('#tripAlert')?.classList.remove('is-open');
   Sound.tap();
-  toast('Viaje rechazado', 'x');
+  toast('Pasado. Ya vendrá otro', 'x');
 
   /* En modo real el viaje simplemente regresa a la bolsa de solicitados
      para que otro conductor lo vea. No se cancela. */
@@ -1072,8 +1072,8 @@ async function rejectTrip() {
 
   pushHistory({
     kind: 'rejected',
-    label: `Rechazado · ${req.origin.name}`,
-    detail: `Hacia ${req.dest.name}`,
+    label: `Pasado · ${req.origin.name}`,
+    detail: `${req.origin.name} → ${req.dest.name}`,
     amount: '—'
   });
 }
@@ -1106,18 +1106,18 @@ function renderDriverServiceState() {
 
   if (step === 'toPickup') {
     icon?.setAttribute('data-lucide', 'map-pin');
-    if (title) title.textContent = `Recoge a ${req.passenger}`;
-    if (sub) sub.textContent = `${req.origin.name} · ${fmtKm(req.pickupKm)} de distancia`;
+    if (title) title.textContent = `Viaje asignado · ${req.passenger} te espera`;
+    if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti`;
     show(arrived, true); show(start, false); show(finish, false);
   } else if (step === 'arrived') {
     icon?.setAttribute('data-lucide', 'user-check');
-    if (title) title.textContent = 'Conductor a bordo';
-    if (sub) sub.textContent = `${req.origin.name} → ${req.dest.name}`;
+    if (title) title.textContent = '¡Has llegado!';
+    if (sub) sub.textContent = `Recoge a ${req.passenger} · luego rumbo a ${req.dest.name}`;
     show(arrived, false); show(start, true); show(finish, false);
   } else if (step === 'toDropoff') {
     icon?.setAttribute('data-lucide', 'navigation');
-    if (title) title.textContent = 'En viaje al destino';
-    if (sub) sub.textContent = `${req.dest.name} · ${req.quote.km.toFixed(1)} km`;
+    if (title) title.textContent = `A bordo · en viaje con ${req.passenger}`;
+    if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km`;
     show(arrived, false); show(start, false); show(finish, true);
   }
   refreshIcons();
@@ -1127,7 +1127,7 @@ function driverArrived() {
   if (state.driverServiceStep !== 'toPickup') return;
   state.driverServiceStep = 'arrived';
   Sound.message();
-  toast('Avisamos al cliente que llegaste', 'bell');
+  toast(`Le avisamos a ${state.activeRequest?.passenger || 'tu pasajero'}: ya estás ahí`, 'bell');
   renderDriverServiceState();
   sincronizarEstado(ESTADO.EN_CAMINO);
 }
@@ -1136,7 +1136,7 @@ function driverStartTrip() {
   if (state.driverServiceStep !== 'arrived') return;
   state.driverServiceStep = 'toDropoff';
   Sound.success();
-  toast('Viaje iniciado. ¡Buen camino!', 'play');
+  toast(`¡Arrancamos! Rumbo a ${state.activeRequest?.dest?.name || 'tu destino'}`, 'play');
   renderDriverServiceState();
   sincronizarEstado(ESTADO.A_BORDO);
 
@@ -1147,7 +1147,7 @@ function driverStartTrip() {
     MapCtl.drawRoute(req.origin, req.dest);
     MapCtl.fitPoints([req.origin, req.dest], { padding: [70, 120] });
     MapCtl.animateAlong(req.origin, req.dest, APP.rideDurationMs, null, () => {
-      if (state.driverServiceStep === 'toDropoff') toast('Llegaste al destino. Finaliza el viaje.', 'flag');
+      if (state.driverServiceStep === 'toDropoff') toast(`Ya estamos en ${req.dest.name} · cierra el viaje para cobrar`, 'flag');
     });
   }
 }
@@ -1179,15 +1179,15 @@ function driverFinishTrip() {
   state.stats.trips += 1;
   pushHistory({
     kind: 'done',
-    label: `Completado · ${req.passenger} → ${req.dest.name}`,
-    detail: `${req.origin.name} · ${req.quote.km.toFixed(1)} km`,
+    label: `¡Hemos llegado! · ${req.dest.name}`,
+    detail: `Con ${req.passenger} desde ${req.origin.name} · ${req.quote.km.toFixed(1)} km`,
     amount: `+${fmtMoney(fare)}`
   });
 
   state.driverServiceStep = 'idle';
   state.activeRequest = null;
   Sound.success();
-  toast(`Cobro registrado · ${fmtMoney(fare)} MXN`, 'banknote');
+  toast(`¡Hemos llegado! Cobro registrado · ${fmtMoney(fare)} MXN`, 'banknote');
   renderDriverStats();
   renderDriverServiceState();
   MapCtl.removeAssignedMoto();
@@ -1200,7 +1200,7 @@ function bindEvents() {
   $('#onlineToggle')?.addEventListener('click', () => setOnline(!state.driverOnline));
   $('#demoRequestBtn')?.addEventListener('click', () => {
     if (!state.driverOnline) {
-      toast('Primero conéctate para recibir viajes', 'wifi-off');
+      toast('Conéctate primero y te simulo un viaje', 'wifi-off');
       return;
     }
     openTripAlert();
@@ -1273,7 +1273,7 @@ function bindInstall() {
 
   window.addEventListener('appinstalled', () => {
     $('#installBanner')?.classList.add('hidden');
-    toast('All Conductor instalada en tu dispositivo', 'check-circle-2');
+    toast('¡Listo! All Conductor ya vive en tu teléfono', 'check-circle-2');
   });
 }
 

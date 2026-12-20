@@ -83,12 +83,12 @@
         <div id="viewDriver">
           <div class="flex items-center justify-between mb-3">
             <div>
-              <h1 class="text-[19px] font-extrabold leading-tight tracking-tight text-white">Panel del conductor</h1>
+              <h1 class="text-[19px] font-extrabold leading-tight tracking-tight text-white">Tu día al volante</h1>
               <p class="text-[11.5px] text-slate-400 mt-0.5" id="driverHeaderSub">Unidad #048 · Cancún</p>
             </div>
             <button type="button" id="onlineToggle" class="flex items-center gap-2 px-3 py-2 rounded-full border border-emerald-400/35 bg-emerald-400/10 transition active:scale-95" aria-pressed="true">
               <span class="status-dot" id="onlineDot"></span>
-              <span class="text-[11.5px] font-extrabold text-mint" id="onlineLabel">Conectado</span>
+              <span class="text-[11.5px] font-extrabold text-mint" id="onlineLabel">En línea</span>
               <i data-lucide="power" class="w-3.5 h-3.5 text-slate-300"></i>
             </button>
           </div>
@@ -97,7 +97,7 @@
             <div class="absolute -right-8 -top-8 w-28 h-28 rounded-full" style="background:radial-gradient(circle,rgba(22,224,163,.22),transparent 70%)"></div>
             <div class="flex items-start justify-between relative">
               <div>
-                <p class="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">Ingresos de hoy</p>
+                <p class="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">Hoy llevas</p>
                 <p class="text-[28px] font-extrabold text-white leading-none mt-1">$<span id="dayEarnings">385</span></p>
                 <p class="text-[10.5px] text-slate-400 mt-1"><span id="dayTrips">14</span> viajes completados</p>
               </div>
@@ -130,19 +130,19 @@
                 <i data-lucide="radio" class="w-4 h-4 text-mint" id="driverStateIcon"></i>
               </span>
               <div class="flex-1 min-w-0">
-                <p class="text-[12.5px] font-extrabold text-white" id="driverStateTitle">Esperando solicitudes</p>
-                <p class="text-[10.5px] text-slate-400 leading-tight truncate" id="driverStateSub">Cerca de Mercado 28 · Zona centro</p>
+                <p class="text-[12.5px] font-extrabold text-white" id="driverStateTitle">Todo listo para rodar</p>
+                <p class="text-[10.5px] text-slate-400 leading-tight truncate" id="driverStateSub">En línea · Cancún</p>
               </div>
             </div>
             <div class="flex gap-2 mt-3 hidden" id="driverTripActions">
               <button type="button" id="arrivedBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px]">
-                <i data-lucide="map-pin" class="w-4 h-4"></i> Llegué al punto
+                <i data-lucide="map-pin" class="w-4 h-4"></i> He llegado
               </button>
               <button type="button" id="startBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
-                <i data-lucide="play" class="w-4 h-4"></i> Iniciar viaje
+                <i data-lucide="play" class="w-4 h-4"></i> Ya está a bordo
               </button>
               <button type="button" id="finishBtn" class="btn btn-primary flex-1 !py-3 !text-[12.5px] hidden">
-                <i data-lucide="flag" class="w-4 h-4"></i> Finalizar y cobrar
+                <i data-lucide="flag" class="w-4 h-4"></i> ¡Hemos llegado!
               </button>
             </div>
           </div>
@@ -153,7 +153,7 @@
               <p class="text-[11.5px] font-semibold text-slate-300 truncate" id="demoLabel">Modo demostración</p>
             </div>
             <button type="button" id="demoRequestBtn" class="chip is-active !py-1.5 !px-2.5 !text-[10.5px] shrink-0">
-              <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i> Recibir viaje
+              <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i> Simular viaje
             </button>
           </div>
 
@@ -162,14 +162,14 @@
           </button>
 
           <div class="flex items-center justify-between mb-2">
-            <p class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Actividad de hoy</p>
+            <p class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Tu día de hoy</p>
             <button type="button" id="clearHistory" class="text-[10.5px] font-bold text-slate-500">Limpiar</button>
           </div>
           <div class="space-y-2 mb-1" id="driverHistory"></div>
 
           <div class="install-banner mt-3 hidden" id="installBanner">
             <i data-lucide="download" class="w-4 h-4 text-mint shrink-0"></i>
-            <p class="flex-1 text-slate-300">Instala All Conductor en tu inicio para usarla a pantalla completa.</p>
+            <p class="flex-1 text-slate-300">Ten All Conductor a un toque: instálala y se abre como app.</p>
             <button type="button" id="installBtn" class="text-[11px] font-extrabold text-mint shrink-0">Instalar</button>
           </div>
         </div>
@@ -204,7 +204,7 @@
             <i data-lucide="bike" class="w-4 h-4 text-mint"></i>
           </span>
           <div>
-            <p class="text-[13px] font-extrabold text-white leading-tight">Nuevo viaje</p>
+            <p class="text-[13px] font-extrabold text-white leading-tight">¡Viaje nuevo cerca de ti!</p>
             <p class="text-[10px] text-slate-400" id="alertSub">Cerca de ti · Zona centro</p>
           </div>
         </div>
@@ -233,23 +233,23 @@
 
       <div class="grid grid-cols-3 gap-2 text-center mb-3">
         <div class="rounded-xl bg-white/[0.04] border border-white/[0.06] py-2">
-          <p class="text-[9px] font-bold uppercase tracking-wide text-slate-500">Recogida</p>
+          <p class="text-[9px] font-bold uppercase tracking-wide text-slate-500">A tu alcance</p>
           <p class="text-[13px] font-extrabold text-white mt-0.5" id="alertPickup">350 m</p>
         </div>
         <div class="rounded-xl bg-white/[0.04] border border-white/[0.06] py-2">
-          <p class="text-[9px] font-bold uppercase tracking-wide text-slate-500">Distancia</p>
+          <p class="text-[9px] font-bold uppercase tracking-wide text-slate-500">Del viaje</p>
           <p class="text-[13px] font-extrabold text-white mt-0.5" id="alertDist">2.4 km</p>
         </div>
         <div class="rounded-xl bg-emerald-400/10 border border-emerald-400/25 py-2">
-          <p class="text-[9px] font-bold uppercase tracking-wide text-emerald-300/80">Ganancia</p>
+          <p class="text-[9px] font-bold uppercase tracking-wide text-emerald-300/80">Tu ganancia</p>
           <p class="text-[13px] font-extrabold text-mint mt-0.5" id="alertFare">$30</p>
         </div>
       </div>
 
       <div class="flex gap-2">
-        <button type="button" id="rejectBtn" class="btn btn-danger flex-1 !py-3.5 !text-[13px]">Rechazar</button>
+        <button type="button" id="rejectBtn" class="btn btn-danger flex-1 !py-3.5 !text-[13px]">Ahora no</button>
         <button type="button" id="acceptBtn" class="btn btn-primary flex-[1.6] !py-3.5 !text-[13px]">
-          <i data-lucide="check" class="w-4 h-4"></i> Aceptar viaje
+          <i data-lucide="check" class="w-4 h-4"></i> ¡Lo tomo!
         </button>
       </div>
     </div>
@@ -292,7 +292,7 @@
       <h1 class="ls-title">Tu ruta.<em>Tu ritmo.</em></h1>
 
       <p class="ls-sub">
-        Conéctate y recibe viajes reales al instante.<br>
+        Conéctate y los viajes de Cancún llegan a ti.<br>
         El primero en aceptar, se lo queda.
       </p>
 
