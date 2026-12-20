@@ -110,6 +110,8 @@ const state = {
   canalCierre: null,        // función para cerrar el canal de Realtime
   pollTimer: null,          // respaldo por si Realtime no está activo
   geoWatch: null,           // watchPosition mientras está en línea
+  pos: null,                // última posición GPS del conductor {lat,lng}
+  rutaInfo: null,           // {km, min} de la ruta real que se está mostrando
   rechazados: new Set(),    // viajes que este conductor ya descartó
   viajeCierre: null         // cierre del canal que vigila el viaje activo
 };
@@ -152,6 +154,39 @@ function routePoints(a, b, steps = 22) {
     });
   }
   return pts;
+}
+
+/* Ruta real por calles con OSRM (OpenStreetMap, gratis y sin llave).
+   Se guarda en caché por par de puntos: dos conductores que piden el
+   mismo tramo no vuelven a gastar una petición. */
+const cacheRutas = new Map();
+
+async function rutaOSRM(a, b) {
+  if (!a || !b) return null;
+  const key = `${a.lat.toFixed(4)},${a.lng.toFixed(4)};${b.lat.toFixed(4)},${b.lng.toFixed(4)}`;
+  if (cacheRutas.has(key)) return cacheRutas.get(key);
+
+  const ctrl = new AbortController();
+  const corte = setTimeout(() => ctrl.abort(), 6500);
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&alternatives=false&steps=false`;
+    const res = await fetch(url, { signal: ctrl.signal });
+    const data = await res.json();
+    const r = data?.routes?.[0];
+    if (!r?.geometry?.coordinates?.length) throw new Error('sin ruta');
+    const out = {
+      pts: r.geometry.coordinates.map(([lng, lat]) => ({ lat, lng })),
+      km: Math.round((r.distance / 1000) * 10) / 10,
+      min: Math.max(1, Math.round(r.duration / 60)),
+      fuente: 'osrm'
+    };
+    cacheRutas.set(key, out);
+    return out;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(corte);
+  }
 }
 
 /* Tarifa fija económica $20–$40 MXN */
@@ -252,6 +287,7 @@ const MapCtl = (() => {
   let destMarker = null;
   let routeLine = null;
   let routeGlow = null;
+  let rutaActual = null;   // última ruta real de OSRM (para animar sobre calles)
   let assignedMoto = null;
   let ambientMotos = [];
   let ambientTimer = null;
@@ -359,15 +395,32 @@ const MapCtl = (() => {
     }).addTo(map);
   }
 
-  function drawRoute(a, b) {
+  /* Traza primero la línea directa (al instante) y, cuando OSRM responde,
+     la reemplaza por la ruta real por calles. onInfo recibe km/min. */
+  function drawRoute(a, b, onInfo) {
     clearRoute();
     if (!map || !a || !b) return;
-    const pts = routePoints(a, b, 26).map((p) => [p.lat, p.lng]);
-    routeGlow = L.polyline(pts, { color: '#16e0a3', weight: 13, opacity: 0.16, lineCap: 'round' }).addTo(map);
-    routeLine = L.polyline(pts, { color: '#16e0a3', weight: 5, opacity: 0.95, lineCap: 'round' }).addTo(map);
+    rutaActual = null;
+
+    const pintar = (pts) => {
+      if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+      if (routeGlow) { map.removeLayer(routeGlow); routeGlow = null; }
+      routeGlow = L.polyline(pts, { color: '#16e0a3', weight: 13, opacity: 0.16, lineCap: 'round' }).addTo(map);
+      routeLine = L.polyline(pts, { color: '#16e0a3', weight: 5, opacity: 0.95, lineCap: 'round' }).addTo(map);
+    };
+
+    pintar(routePoints(a, b, 26).map((p) => [p.lat, p.lng]));
+
+    rutaOSRM(a, b).then((r) => {
+      if (!r || !map) return;
+      rutaActual = r;
+      pintar(r.pts.map((p) => [p.lat, p.lng]));
+      if (onInfo) onInfo(r);
+    });
   }
 
   function clearRoute() {
+    rutaActual = null;
     if (!map) return;
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     if (routeGlow) { map.removeLayer(routeGlow); routeGlow = null; }
@@ -407,7 +460,7 @@ const MapCtl = (() => {
 
   /* Anima una unidad por la ruta; onProgress recibe 0..1 */
   function animateAlong(a, b, durationMs, onProgress, onDone) {
-    const pts = routePoints(a, b, 40);
+    const pts = rutaActual?.pts?.length > 2 ? rutaActual.pts : routePoints(a, b, 40);
     const started = performance.now();
     setAssignedMoto(pts[0], true);
 
@@ -571,6 +624,7 @@ function iniciarUbicacion() {
 
   state.geoWatch = navigator.geolocation.watchPosition(
     (pos) => {
+      state.pos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       actualizarUbicacion(state.ficha.id, pos.coords.latitude, pos.coords.longitude);
     },
     () => { /* sin permiso: el viaje igual llega, solo no hay cercanía */ },
@@ -1132,6 +1186,16 @@ async function acceptTrip() {
     amount: fmtMoney(req.quote.fare)
   });
   renderDriverServiceState();
+
+  /* 1) Ir a buscar al cliente: ruta real desde la posición del conductor
+        hasta el punto de recogida. */
+  const recoger = state.activeRequest?.origin;
+  if (recoger) {
+    const aqui = state.pos || APP.center;
+    state.rutaInfo = null;
+    MapCtl.drawRoute(aqui, recoger, (r) => { state.rutaInfo = r; renderDriverServiceState(); });
+    MapCtl.fitPoints([aqui, recoger], { padding: [70, 120] });
+  }
 }
 
 async function rejectTrip() {
@@ -1190,16 +1254,17 @@ function renderDriverServiceState() {
   actions?.classList.remove('hidden');
   const show = (el, on) => { if (el) el.classList.toggle('hidden', !on); };
   Object.values(btns).forEach((el) => show(el, false));
+  const ruta = state.rutaInfo ? ` · ruta ${state.rutaInfo.km} km · ${state.rutaInfo.min} min` : '';
 
   if (step === 'asignado') {
     icon?.setAttribute('data-lucide', 'navigation');
     if (title) title.textContent = `Asignado · ${req.passenger} te espera`;
-    if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti`;
+    if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti${ruta}`;
     show(btns.go, true);
   } else if (step === 'enCamino') {
     icon?.setAttribute('data-lucide', 'map-pin');
     if (title) title.textContent = `En camino a ${req.passenger}`;
-    if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti`;
+    if (sub) sub.textContent = `${req.origin.name} · a ${fmtKm(req.pickupKm)} de ti${ruta}`;
     show(btns.arrived, true);
   } else if (step === 'enPunto') {
     icon?.setAttribute('data-lucide', 'bell');
@@ -1209,12 +1274,12 @@ function renderDriverServiceState() {
   } else if (step === 'aBordo') {
     icon?.setAttribute('data-lucide', 'user-check');
     if (title) title.textContent = `A bordo · ${req.passenger} ya subió`;
-    if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km`;
+    if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km${ruta}`;
     show(btns.start, true);
   } else if (step === 'enViaje') {
     icon?.setAttribute('data-lucide', 'navigation');
     if (title) title.textContent = `En camino al destino con ${req.passenger}`;
-    if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km`;
+    if (sub) sub.textContent = `Rumbo a ${req.dest.name} · ${req.quote.km.toFixed(1)} km${ruta}`;
     show(btns.end, true);
   } else if (step === 'llegado') {
     icon?.setAttribute('data-lucide', 'flag');
@@ -1263,7 +1328,8 @@ function driverStartTrip() {
   if (!req) return;
   const map = MapCtl.map;
   if (map) {
-    MapCtl.drawRoute(req.origin, req.dest);
+    state.rutaInfo = null;
+    MapCtl.drawRoute(req.origin, req.dest, (r) => { state.rutaInfo = r; renderDriverServiceState(); });
     MapCtl.fitPoints([req.origin, req.dest], { padding: [70, 120] });
     MapCtl.animateAlong(req.origin, req.dest, APP.rideDurationMs, null, () => {
       if (state.driverServiceStep === 'enViaje') toast(`Ya estamos en ${req.dest.name} · marca ¡Hemos llegado!`, 'flag');
