@@ -108,7 +108,8 @@ const state = {
   demoMode: true,           // true = sin backend, datos locales
   canalCierre: null,        // función para cerrar el canal de Realtime
   pollTimer: null,          // respaldo por si Realtime no está activo
-  geoWatch: null            // watchPosition mientras está en línea
+  geoWatch: null,           // watchPosition mientras está en línea
+  rechazados: new Set()     // viajes que este conductor ya descartó
 };
 
 /* ------------------------------ Utilidades --------------------------- */
@@ -736,6 +737,7 @@ function conectarRealtime() {
     if (!state.driverOnline) return;
     if (state.alertOpen || state.driverServiceStep !== 'idle') return;
     if (fila.conductor_id) return;                 // ya tomado
+    if (state.rechazados.has(fila.id)) return;     // ya descartado aquí
     openTripAlert(filaARequest(fila));
   }).then((cerrar) => {
     state.canalCierre = cerrar;
@@ -753,6 +755,7 @@ function conectarRealtime() {
     const { viajes } = await listarSolicitados(1);
     const fila = viajes?.[0];
     if (!fila || fila.conductor_id) return;
+    if (state.rechazados.has(fila.id)) return;
 
     traza('[poll]', 'respaldo encontró viaje', { viajeId: fila.id });
     openTripAlert(filaARequest(fila));
@@ -885,7 +888,6 @@ function openTripAlert(request) {
       ocupado: state.driverServiceStep !== 'idle',
       paso: state.driverServiceStep,
     });
-    toast('Termina el viaje actual antes de recibir otro', 'info');
     return;
   }
   const req = request || buildDemoRequest();
@@ -951,6 +953,7 @@ function stopCountdown() {
 function expireTripAlert() {
   const req = state.pendingRequest;
   if (!req) return;
+  if (req.id) state.rechazados.add(req.id);
   state.pendingRequest = null;
   state.alertOpen = false;
   $('#tripAlert')?.classList.remove('is-open');
@@ -1053,6 +1056,7 @@ async function acceptTrip() {
 async function rejectTrip() {
   const req = state.pendingRequest;
   if (!req) return;
+  if (req.id) state.rechazados.add(req.id);
   stopCountdown();
   state.alertOpen = false;
   state.pendingRequest = null;

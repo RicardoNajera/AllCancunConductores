@@ -212,6 +212,40 @@ export async function cambiarEstado(viajeId, nuevoEstado, extra = {}) {
   const supabase = await getSupabase();
   if (!supabase) return { viaje: null, error: 'Sin conexión.' };
 
+  traza('[viaje]', 'cambiarEstado', { viajeId, nuevoEstado });
+
+  const { data: avanzado, error: errRpc } = await supabase.rpc('viaje_avanzar', {
+    p_viaje_id: viajeId,
+    p_estado: nuevoEstado
+  });
+
+  if (!errRpc) {
+    if (!avanzado) {
+      traza('[viaje]', 'cambiarEstado: rechazado por la base', { viajeId, nuevoEstado });
+      return { viaje: null, error: 'El viaje ya no está a tu nombre.' };
+    }
+
+    const { data, error } = await supabase
+      .from('viajes')
+      .select(CAMPOS)
+      .eq('id', viajeId)
+      .maybeSingle();
+
+    traza('[viaje]', 'cambiarEstado: ok', {
+      viajeId,
+      estado: data?.estado || null,
+      lectura: error?.message || 'ok',
+    });
+
+    return { viaje: data || null, error: error?.message || null };
+  }
+
+  traza('[viaje]', 'cambiarEstado: RPC falló, update directo', {
+    viajeId,
+    mensaje: errRpc.message,
+    codigo: errRpc.code,
+  });
+
   const ahora = new Date().toISOString();
   const parche = { estado: nuevoEstado, ...extra };
 
