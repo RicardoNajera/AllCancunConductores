@@ -25,6 +25,7 @@ const SHELL_ASSETS = [
   './jsfiles/viajes.js',
   './jsfiles/forense.js',
   './jsfiles/instalar-app.js',
+  './jsfiles/install.js',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',

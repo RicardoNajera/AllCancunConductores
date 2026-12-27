@@ -1,100 +1,70 @@
 /**
  * All Conductor — Botón de instalar la app
  *
- * Píldora fija abajo al centro, igual que en All Cancún:
- *   - Siempre visible mientras la app no esté instalada.
- *   - En diciembre se viste de Navidad (guirnalda, árbol y brillo).
- *   - Android / Chrome / Edge: instala con un toque (prompt nativo).
- *   - iPhone, iPad, Mac, Windows: abre la hoja con los pasos exactos.
+ * Mismo comportamiento EXACTO que el botón de All Cancún (header.js):
+ *   - Píldora fija abajo al centro; siempre visible mientras no esté instalada.
+ *   - Android / Chrome / Edge: instalación nativa con un toque (prompt).
+ *   - Safari Mac: menú nativo (navigator.install) si existe.
+ *   - Si el navegador no puede instalar: dice el motivo real (diagnose).
+ *   - Si el evento aún no llega: pasos exactos según el equipo.
+ *   - "No mostrar de nuevo" guarda la preferencia (isHidden/hide).
  *   - Si ya está instalada: desaparece.
  *
+ * La lógica vive en ./install.js (copia del módulo de All Cancún).
  * El CSS vive en styles.css (bloque "Botón de instalar").
  */
 
+import {
+  watchInstall,
+  promptInstall,
+  canPrompt,
+  isInstalled,
+  isHidden,
+  hide,
+  stepsFor,
+  tryNativeMenu,
+  waitForPrompt,
+  diagnose,
+  primeInstall,
+} from "./install.js";
+
 const NOMBRE_APP = "All Conductor";
 
-let promptDiferido = null;
-let iniciado = false;
-
-export const appInstalada = () =>
-  window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
-  window.navigator.standalone === true;
+const escape = (value = "") =>
+  String(value).replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
 
 const esNavidad = () => new Date().getMonth() === 11;
 
-/* Chrome a veces entrega `beforeinstallprompt` unos ms después del toque.
-   Se espera un poco antes de rendirse: instalación automática primero,
-   instrucciones solo si el navegador de verdad no puede. */
-function esperarPrompt(ms = 900) {
-  if (promptDiferido) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const alLlegar = () => {
-      clearTimeout(corte);
-      resolve(Boolean(promptDiferido));
-    };
-    const corte = setTimeout(() => {
-      window.removeEventListener("beforeinstallprompt", alLlegar);
-      resolve(Boolean(promptDiferido));
-    }, ms);
-    window.addEventListener("beforeinstallprompt", alLlegar, { once: true });
-  });
-}
-
-function pasosParaEsteEquipo() {
-  const ua = navigator.userAgent;
-  const ios =
-    /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const android = /Android/.test(ua);
-
-  if (ios) {
-    return {
-      titulo: "Instalar en tu iPhone o iPad",
-      nota: "Toma 10 segundos y no necesita App Store.",
-      pasos: [
-        "Abre esta página en Safari.",
-        "Toca el botón Compartir (el cuadro con la flecha hacia arriba).",
-        'Baja y elige "Agregar a pantalla de inicio".',
-        'Toca "Agregar" arriba a la derecha. Listo.',
-      ],
-      pista: "Si no ves Compartir, asegúrate de estar en Safari y no en Chrome.",
-    };
-  }
-  if (android) {
-    return {
-      titulo: "Instalar en tu Android",
-      nota: "Chrome y Edge lo hacen solos.",
-      pasos: [
-        "Toca el menú de tres puntos arriba a la derecha.",
-        'Elige "Instalar aplicación" o "Agregar a pantalla principal".',
-        "Confirma. Ya aparece como app.",
-      ],
-      pista: "Si no aparece la opción, abre la página en Chrome.",
-    };
-  }
-  return {
-    titulo: "Instalar en tu computadora",
-    nota: "Chrome y Edge.",
-    pasos: [
-      "Mira la barra de direcciones: aparece un icono de instalar a la derecha.",
-      `O abre el menú de tres puntos y elige "Instalar ${NOMBRE_APP}".`,
-      "Se abre como app aparte, con su propio ícono.",
-    ],
-    pista: "Si usas Firefox, no hay instalación: usa Chrome o Edge.",
-  };
-}
+let iniciado = false;
 
 export function iniciarBotonInstalar() {
   if (iniciado) return;
   iniciado = true;
+
+  /* El navegador emite beforeinstallprompt una sola vez y muy temprano:
+     hay que escuchar antes de que se pierda. */
+  primeInstall();
 
   const raiz = document.createElement("div");
   raiz.className = "install-ui";
   raiz.innerHTML = `
     <button
       type="button"
-      class="install-pill${esNavidad() ? " is-navidad" : ""}"
-      id="installPill"
+      class="install-button${esNavidad() ? " is-navidad" : ""}"
+      id="install-button"
       aria-label="Instalar ${NOMBRE_APP} en este dispositivo"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -103,110 +73,123 @@ export function iniciarBotonInstalar() {
         <path d="M8 9.5l4 4 4-4" />
         <path d="M5 17.5h14" />
       </svg>
-      <span class="install-pill__label">Instalar ${NOMBRE_APP}</span>
-      <span class="install-pill__fiesta" aria-hidden="true">🎄</span>
+      <span class="install-button__label">Instalar ${NOMBRE_APP}</span>
+      <span class="install-button__fiesta" aria-hidden="true">🎄</span>
     </button>
-    <div class="install-sheet" id="installSheet" hidden>
-      <div class="install-sheet__backdrop" data-install-cerrar></div>
+    <div class="install-sheet" id="install-sheet" hidden>
+      <div class="install-sheet__backdrop" data-install-close></div>
       <div class="install-sheet__panel" role="dialog" aria-modal="true"
-           aria-labelledby="installSheetTitle" tabindex="-1">
+           aria-labelledby="install-title" tabindex="-1">
         <div class="install-sheet__grab" aria-hidden="true"></div>
-        <h2 class="install-sheet__title" id="installSheetTitle"></h2>
-        <p class="install-sheet__note" id="installSheetNote"></p>
-        <ol class="install-sheet__steps" id="installSheetSteps"></ol>
-        <p class="install-sheet__hint" id="installSheetHint"></p>
-        <button type="button" class="install-sheet__cta" data-install-cerrar>Entendido</button>
+        <h2 class="install-sheet__title" id="install-title"></h2>
+        <p class="install-sheet__note" id="install-note"></p>
+        <ol class="install-sheet__steps" id="install-steps"></ol>
+        <p class="install-sheet__hint" id="install-hint"></p>
+        <button type="button" class="install-sheet__cta" data-install-close>
+          Entendido
+        </button>
+        <button type="button" class="install-sheet__later" id="install-later">
+          No mostrar de nuevo
+        </button>
       </div>
     </div>
   `;
   document.body.appendChild(raiz);
 
-  const pill = raiz.querySelector("#installPill");
-  const sheet = raiz.querySelector("#installSheet");
-  const panel = sheet.querySelector(".install-sheet__panel");
-  const titulo = raiz.querySelector("#installSheetTitle");
-  const nota = raiz.querySelector("#installSheetNote");
-  const pasos = raiz.querySelector("#installSheetSteps");
-  const pista = raiz.querySelector("#installSheetHint");
+  const button = raiz.querySelector("#install-button");
+  const sheet = raiz.querySelector("#install-sheet");
+  const panel = raiz.querySelector(".install-sheet__panel");
+  const title = raiz.querySelector("#install-title");
+  const note = raiz.querySelector("#install-note");
+  const steps = raiz.querySelector("#install-steps");
+  const hint = raiz.querySelector("#install-hint");
+  const later = raiz.querySelector("#install-later");
 
-  /* La píldora existe ⇔ la app no está instalada. El body lleva la clase
-     para que el contenido reserve su espacio abajo. */
-  const sincronizar = () => {
-    const puesta = appInstalada();
-    pill.hidden = puesta;
+  /* Sincroniza la visibilidad del botón. */
+  const sync = () => {
+    const puesta = isInstalled();
+    button.hidden = puesta;
     document.body.classList.toggle("tiene-instalar", !puesta);
   };
 
-  const abrirHoja = () => {
-    const info = pasosParaEsteEquipo();
-    titulo.textContent = info.titulo;
-    nota.textContent = info.nota;
-    pasos.innerHTML = info.pasos.map((p) => `<li>${p}</li>`).join("");
-    pista.textContent = info.pista || "";
-    pista.hidden = !info.pista;
+  const openSheet = () => {
+    const info = stepsFor();
+    title.textContent = info.title;
+    note.textContent = info.note;
+    steps.innerHTML = info.steps
+      .map((step) => `<li>${escape(step)}</li>`)
+      .join("");
+    hint.textContent = info.hint;
+    hint.hidden = !info.hint;
+    later.hidden = false;
     sheet.hidden = false;
     void sheet.offsetWidth; /* reflow para que corra la transición */
     sheet.classList.add("is-open");
+    document.body.classList.add("is-install-open");
     panel.focus?.();
   };
 
-  const cerrarHoja = () => {
+  /* Reemplaza los pasos por el motivo concreto de por qué no se puede */
+  const showBlocker = (blockers) => {
+    title.textContent = "Aún no se puede instalar";
+    note.textContent = "Esto es lo que falta:";
+    steps.innerHTML = blockers
+      .map((item) => `<li class="is-warning">${escape(item)}</li>`)
+      .join("");
+    hint.textContent = "Si ya recargaste y sigue igual, abre el sitio desde Chrome.";
+    hint.hidden = false;
+    later.hidden = false;
+    sheet.hidden = false;
+    void sheet.offsetWidth;
+    sheet.classList.add("is-open");
+    document.body.classList.add("is-install-open");
+  };
+
+  const closeSheet = () => {
     sheet.classList.remove("is-open");
+    document.body.classList.remove("is-install-open");
     setTimeout(() => {
       sheet.hidden = true;
     }, 220);
   };
 
-  window.addEventListener("beforeinstallprompt", (evento) => {
-    /* Sin preventDefault el navegador pone su propio banner y no se puede
-       lanzar desde nuestro botón. */
-    evento.preventDefault();
-    promptDiferido = evento;
-    sincronizar();
-  });
+  watchInstall(sync);
+  sync();
+  if (isHidden()) button.classList.add("is-optional-hidden");
 
-  window.addEventListener("appinstalled", () => {
-    promptDiferido = null;
-    sincronizar();
-  });
-
-  window.matchMedia?.("(display-mode: standalone)")?.addEventListener?.("change", sincronizar);
-
-  pill.addEventListener("click", async () => {
-    /* 0) Se espera el prompt nativo si viene en camino (Chrome lo emite tarde). */
-    await esperarPrompt(900);
-    /* 1) Chrome / Edge / Samsung Internet: instalación nativa y automática. */
-    if (promptDiferido) {
-      promptDiferido.prompt();
-      try {
-        await promptDiferido.userChoice;
-      } catch {
-        /* el usuario cerró el diálogo */
-      }
-      promptDiferido = null;
-      sincronizar();
+  button.addEventListener("click", async () => {
+    /* 1) Chrome / Edge / Samsung Internet / Opera: prompt nativo.
+       Chrome a veces entrega el evento unos ms tarde, así que esperamos. */
+    await waitForPrompt(800);
+    if (canPrompt()) {
+      const result = await promptInstall();
+      sync();
+      if (result === "ok" || result === "dismissed") return;
+    }
+    /* 2) Safari de escritorio y navegadores con API install(). */
+    if (tryNativeMenu()) return;
+    /* 3) Si el navegador no ofrece instalación nativa, dilo con el motivo
+       real antes de mostrar pasos que no aplican. */
+    const blockers = await diagnose();
+    if (blockers.length) {
+      showBlocker(blockers);
       return;
     }
-    /* 2) Safari de escritorio con API install(). */
-    if (typeof navigator.install === "function") {
-      try {
-        navigator.install({ preferRelatedApplications: false });
-        return;
-      } catch {
-        /* sigue con los pasos */
-      }
-    }
-    /* 3) Pasos exactos según el equipo. */
-    abrirHoja();
+    /* 4) Navegador apto pero el evento aún no llega: pasos concretos. */
+    openSheet();
   });
 
-  sheet.addEventListener("click", (evento) => {
-    if (evento.target.closest("[data-install-cerrar]")) cerrarHoja();
+  sheet.addEventListener("click", (event) => {
+    if (event.target.closest("[data-install-close]")) closeSheet();
   });
 
-  document.addEventListener("keydown", (evento) => {
-    if (evento.key === "Escape" && !sheet.hidden) cerrarHoja();
+  later.addEventListener("click", () => {
+    hide();
+    closeSheet();
+    button.classList.add("is-optional-hidden");
   });
 
-  sincronizar();
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !sheet.hidden) closeSheet();
+  });
 }
