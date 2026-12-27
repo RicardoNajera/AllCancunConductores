@@ -51,6 +51,7 @@ function ensureListener() {
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
     subscribers.forEach((fn) => fn());
+    abrirAppInstalada();
   });
 
   window
@@ -257,3 +258,35 @@ export const show = () => {
     /* modo privado: se ignora */
   }
 };
+/* ---- Abrir la app apenas termina de instalarse ----
+   Al dispararse `appinstalled` se navega al inicio de la app (start_url del
+   manifest). En Android/Chrome eso hace que el sistema abra la app recien
+   instalada en su ventana propia; en escritorio, Chrome abre la ventana de
+   la app con el mismo movimiento. Si el navegador decide no hacerlo, la
+   pestana sigue funcionando igual: no rompe nada. */
+async function startUrlDeLaApp() {
+  try {
+    const link = document.querySelector("link[rel=manifest]");
+    if (!link) return window.location.href;
+    const res = await fetch(link.href, { cache: "no-store" });
+    if (!res.ok) return window.location.href;
+    const manifiesto = await res.json();
+    if (!manifiesto || !manifiesto.start_url) return window.location.href;
+    return new URL(manifiesto.start_url, new URL(link.href, window.location.href)).href;
+  } catch {
+    return window.location.href;
+  }
+}
+
+async function abrirAppInstalada() {
+  const destino = await startUrlDeLaApp();
+  /* Un respiro para que el sistema registre la instalacion */
+  setTimeout(() => {
+    try {
+      if (window.location.href === destino) window.location.reload();
+      else window.location.href = destino;
+    } catch {
+      /* sin navegacion: la pestana sigue igual */
+    }
+  }, 900);
+}
