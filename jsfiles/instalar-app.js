@@ -22,6 +22,24 @@ export const appInstalada = () =>
 
 const esNavidad = () => new Date().getMonth() === 11;
 
+/* Chrome a veces entrega `beforeinstallprompt` unos ms después del toque.
+   Se espera un poco antes de rendirse: instalación automática primero,
+   instrucciones solo si el navegador de verdad no puede. */
+function esperarPrompt(ms = 900) {
+  if (promptDiferido) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const alLlegar = () => {
+      clearTimeout(corte);
+      resolve(Boolean(promptDiferido));
+    };
+    const corte = setTimeout(() => {
+      window.removeEventListener("beforeinstallprompt", alLlegar);
+      resolve(Boolean(promptDiferido));
+    }, ms);
+    window.addEventListener("beforeinstallprompt", alLlegar, { once: true });
+  });
+}
+
 function pasosParaEsteEquipo() {
   const ua = navigator.userAgent;
   const ios =
@@ -155,7 +173,9 @@ export function iniciarBotonInstalar() {
   window.matchMedia?.("(display-mode: standalone)")?.addEventListener?.("change", sincronizar);
 
   pill.addEventListener("click", async () => {
-    /* 1) Chrome / Edge / Samsung Internet: instalación nativa. */
+    /* 0) Se espera el prompt nativo si viene en camino (Chrome lo emite tarde). */
+    await esperarPrompt(900);
+    /* 1) Chrome / Edge / Samsung Internet: instalación nativa y automática. */
     if (promptDiferido) {
       promptDiferido.prompt();
       try {
