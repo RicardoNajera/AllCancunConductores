@@ -1051,3 +1051,268 @@ body {
   .ls-route { opacity: .35; }
 }
 
+
+/* ===================================================================
+   Botón de instalar (píldora fija abajo, igual que en All Cancún)
+   -------------------------------------------------------------------
+   - Siempre visible mientras la app no esté instalada. El módulo
+     jsfiles/instalar-app.js pone/quita la clase .tiene-instalar en el body.
+   - En diciembre lleva .is-navidad: guirnalda, árbol y brillo.
+   - Queda por encima del mapa y del panel del conductor; por debajo de
+     los diálogos (overlay z 900, alerta de viaje z 1000).
+   =================================================================== */
+
+.install-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  transform: translateX(-50%);
+  z-index: 980;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(22, 224, 163, .42);
+  background: linear-gradient(180deg, rgba(22, 70, 62, .92) 0%, rgba(12, 38, 34, .92) 100%);
+  color: #a6f4ea;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .12) inset, 0 10px 24px -14px rgba(0, 0, 0, .95);
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms ease, opacity 200ms ease;
+}
+
+.install-pill[hidden] { display: none; }
+
+.install-pill svg { width: 18px; height: 18px; flex: 0 0 auto; }
+
+.install-pill__label { padding-top: 1px; }
+
+.install-pill__fiesta { display: none; font-size: 0.95rem; line-height: 1; }
+
+.install-pill:active { transform: translateX(-50%) scale(.96); }
+
+@media (hover: hover) {
+  .install-pill:hover { color: #c4faf3; border-color: rgba(22, 224, 163, .7); }
+}
+
+.install-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(22, 224, 163, .28);
+}
+
+/* --- Navidad: guirnalda, árbol y brillo --- */
+.install-pill.is-navidad {
+  border-color: rgba(255, 214, 102, .6);
+  background:
+    radial-gradient(circle, rgba(255, 226, 140, .95) 0 1.7px, transparent 2.2px) 0 6px / 22px 7px repeat-x,
+    radial-gradient(circle, rgba(255, 118, 108, .9) 0 1.7px, transparent 2.2px) 11px 6px / 22px 7px repeat-x,
+    radial-gradient(circle, rgba(120, 220, 255, .85) 0 1.5px, transparent 2px) 5px 5px / 34px 6px repeat-x,
+    linear-gradient(180deg, #206f4f 0%, #0e3b2a 100%);
+  color: #fff6dd;
+  box-shadow: 0 12px 28px -14px rgba(0, 0, 0, .95), inset 0 0.5px 0 rgba(255, 240, 200, .35);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, .45);
+}
+
+.install-pill.is-navidad svg { color: #ffd98a; }
+
+.install-pill.is-navidad .install-pill__fiesta {
+  display: inline-block;
+  animation: instalar-arbol 3.6s ease-in-out infinite;
+}
+
+.install-pill.is-navidad::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid rgba(255, 214, 102, .85);
+  opacity: 0;
+  animation: instalar-aro 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.install-pill.is-navidad::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 55%;
+  background: linear-gradient(90deg, transparent, rgba(255, 226, 150, .38), transparent);
+  opacity: 0;
+  transform: translateX(0) skewX(-18deg);
+  animation: instalar-brillo 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes instalar-arbol {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes instalar-aro {
+  0%, 100% { opacity: 0; }
+  45% { opacity: 0.85; }
+}
+
+@keyframes instalar-brillo {
+  0%, 58% { transform: translateX(0) skewX(-18deg); opacity: 0; }
+  64% { opacity: 1; }
+  88% { transform: translateX(360%) skewX(-18deg); opacity: 0; }
+  100% { transform: translateX(360%) skewX(-18deg); opacity: 0; }
+}
+
+/* El panel del conductor deja respirar el final para que la píldora no tape nada */
+body.tiene-instalar .sheet-body { padding: 6px 18px calc(14px + 74px); }
+
+/* Se esconde cuando hay un diálogo abierto o el panel está plegado */
+body:has(.overlay.is-open) .install-pill { opacity: 0; pointer-events: none; }
+body:has(.sheet.is-collapsed) .install-pill {
+  transform: translateX(-50%) translateY(16px) scale(.86);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --- Hoja con los pasos de instalación --- */
+.install-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.install-sheet[hidden] { display: none; }
+
+.install-sheet__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 6, 10, .68);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.install-sheet.is-open .install-sheet__backdrop { opacity: 1; }
+
+.install-sheet__panel {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  border-radius: 26px 26px 0 0;
+  background: #131922;
+  color: #e9f1f7;
+  box-shadow: 0 -24px 60px -24px rgba(0, 0, 0, .95);
+  transform: translateY(100%);
+  transition: transform 260ms cubic-bezier(.22, 1, .36, 1);
+  outline: none;
+}
+
+.install-sheet.is-open .install-sheet__panel { transform: translateY(0); }
+
+.install-sheet__grab {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .2);
+}
+
+.install-sheet__title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.install-sheet__note {
+  margin: 0 0 16px;
+  color: #9aa6b8;
+  font-size: 13px;
+}
+
+.install-sheet__steps {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: paso;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.install-sheet__steps li {
+  counter-increment: paso;
+  position: relative;
+  padding-left: 36px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #dfe8f1;
+}
+
+.install-sheet__steps li::before {
+  content: counter(paso);
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(22, 224, 163, .16);
+  color: #16e0a3;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.install-sheet__hint {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .05);
+  color: #9aa6b8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.install-sheet__hint[hidden] { display: none; }
+
+.install-sheet__cta {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 999px;
+  background: #16e0a3;
+  color: #062a28;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.install-sheet__cta:active { transform: scale(.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .install-pill,
+  .install-pill.is-navidad::before,
+  .install-pill.is-navidad::after,
+  .install-pill.is-navidad .install-pill__fiesta,
+  .install-sheet__panel,
+  .install-sheet__backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

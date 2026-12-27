@@ -27,6 +27,12 @@ import {
   fijarFicha
 } from './jsfiles/forense.js';
 
+import { iniciarBotonInstalar } from './jsfiles/instalar-app.js';
+
+/* Botón de instalar: píldora fija abajo, siempre visible (como All Cancún).
+   Va antes que nada para escuchar beforeinstallprompt a tiempo. */
+iniciarBotonInstalar();
+
 /* Las trazas se instalan antes que nada: así también quedan registrados
    los errores de arranque, que son los más difíciles de reproducir. */
 capturarErrores();
@@ -1429,7 +1435,7 @@ function bindEvents() {
 }
 
 function bindOverlayDismiss() {
-  ['chatOverlay', 'placeOverlay', 'safetyOverlay', 'installOverlay'].forEach((id) => {
+  ['chatOverlay', 'placeOverlay', 'safetyOverlay'].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener('click', (e) => {
@@ -1444,37 +1450,6 @@ function bindOverlayDismiss() {
 }
 
 /* ============================ PWA / SW =============================== */
-let deferredInstallPrompt = null;
-
-function bindInstall() {
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    $('#installBanner')?.classList.remove('hidden');
-  });
-
-  $('#installBtn')?.addEventListener('click', async () => {
-    if (deferredInstallPrompt) {
-      deferredInstallPrompt.prompt();
-      try {
-        await deferredInstallPrompt.userChoice;
-      } catch (err) {
-        /* ignorado */
-      }
-      deferredInstallPrompt = null;
-      $('#installBanner')?.classList.add('hidden');
-    } else {
-      $('#installOverlay')?.classList.add('is-open');
-    }
-  });
-
-  $('[data-close-install]')?.addEventListener('click', () => $('#installOverlay')?.classList.remove('is-open'));
-
-  window.addEventListener('appinstalled', () => {
-    $('#installBanner')?.classList.add('hidden');
-    toast('¡Listo! All Conductor ya vive en tu teléfono', 'check-circle-2');
-  });
-}
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
@@ -1539,7 +1514,6 @@ function bootstrap() {
 
   bindEvents();
   bindOverlayDismiss();
-  bindInstall();
   registerServiceWorker();
 
   // Desbloqueo de audio en el primer toque (política de autoplay)
@@ -1560,14 +1534,6 @@ function bootstrap() {
     state.demoMode = true;
     actualizarModoConexion();
   });
-
-  // Cinta de instalación tras unos segundos si la PWA no está instalada
-  setTimeout(() => {
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-    if (!standalone && !deferredInstallPrompt) {
-      $('#installBanner')?.classList.remove('hidden');
-    }
-  }, 9000);
 
   // Reloj de tiempo en línea del conductor
   setInterval(() => {

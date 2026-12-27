@@ -24,6 +24,7 @@ const SHELL_ASSETS = [
   './jsfiles/supabase.js',
   './jsfiles/viajes.js',
   './jsfiles/forense.js',
+  './jsfiles/instalar-app.js',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
