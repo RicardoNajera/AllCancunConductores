@@ -1175,7 +1175,8 @@ body {
 body.tiene-instalar .sheet-body { padding: 6px 18px calc(14px + 74px); }
 
 /* Se esconde cuando hay un diálogo abierto o el panel está plegado */
-body:has(.overlay.is-open) .install-pill { opacity: 0; pointer-events: none; }
+body:has(.overlay.is-open) .install-pill,
+body:has(.trip-alert.is-open) .install-pill { opacity: 0; pointer-events: none; }
 body:has(.sheet.is-collapsed) .install-pill {
   transform: translateX(-50%) translateY(16px) scale(.86);
   opacity: 0;
